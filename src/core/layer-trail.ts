@@ -81,6 +81,7 @@ function copyRaster(r: CachedAsset): CachedAsset {
     covered: r.covered.slice(),
     ...(r.fine ? { fine: r.fine.slice() } : {}),
     ...(r.ink ? { ink: r.ink.slice(), inks: r.inks } : {}),
+    ...(r.rgb ? { rgb: r.rgb.slice() } : {}),
     ...(r.per ? { per: r.per } : {}),
   };
 }
@@ -100,7 +101,7 @@ export function snapTrails(
 }
 
 /** Smear: each cell keeps the brightest of the picture now and its faded past pictures (a
- *  past picture of another size is skipped). Tones and coverage only. */
+ *  past picture of another size is skipped), in the colour it had then. */
 export function smearRaster(
   cur: CachedAsset,
   past: readonly { raster: CachedAsset; weight: number }[],
@@ -108,19 +109,20 @@ export function smearRaster(
   const { w, h } = cur;
   const tones = cur.tones.slice();
   const covered = cur.covered.slice();
+  const rgb = cur.rgb?.slice();
   for (const p of past) {
     const r = p.raster;
     if (r.w !== w || r.h !== h) continue;
     for (let i = 0; i < w * h; i++) {
       if (!r.covered[i]) continue;
       const v = (r.tones[i] * p.weight) >> 8;
-      if (!covered[i]) {
-        covered[i] = 1;
-        tones[i] = v;
-      } else if (v > tones[i]) tones[i] = v;
+      if (covered[i] && v <= tones[i]) continue;
+      covered[i] = 1;
+      tones[i] = v;
+      if (rgb && r.rgb) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = r.rgb[i * 3 + c];
     }
   }
-  return { w, h, tones, covered, ...(cur.per ? { per: cur.per } : {}) };
+  return { w, h, tones, covered, ...(rgb ? { rgb } : {}), ...(cur.per ? { per: cur.per } : {}) };
 }
 
 /** Keep `mem` to the frames a trail can still read from `frame`. */

@@ -34,6 +34,7 @@ import { fastPathEligible } from '../core/loop-export-plan';
 import { layerTick, selectFrameForTicks, videoRasterDims } from '../core/video-frames';
 import type { TimelineClip } from '../core/timeline-edit';
 import { quantizeContrast } from '../core/dither-constants';
+import { colourPlane } from '../core/picture-colour';
 import { gridToBase } from '../state/stage-store';
 import type { CachedAsset } from '../core/scene-resolver';
 import type { VideoAssetRecord } from '../core/library';
@@ -68,6 +69,8 @@ export interface LoopExportInput {
     rasterLong: number;
     /** Picture values per canvas square (the project's Detail; absent = 1). */
     per?: number;
+    /** A layer shows this video in its own colours: decode them too. */
+    colour?: boolean;
     /** The layer's timing clips; absent = untimed. */
     clips?: readonly TimelineClip[];
   }[];
@@ -131,6 +134,7 @@ class VideoTickSource {
     rasterLong: number,
     /** The layer's timing clips in song frames — absent = untimed. */
     private readonly clips?: readonly TimelineClip[],
+    private readonly colour = false,
   ) {
     // Scene-resolution pass + S2 crop-aware sizing: `rasterLong` is the scene lattice long
     // GROWN for this clip's reframe crop (computed by the ui builder via the SAME
@@ -218,14 +222,10 @@ class VideoTickSource {
     for (let i = 0; i < n; i++) {
       // THE one conversion truth: gridToBase at NEUTRAL contrast/invert — the
       // node/scene Look does the treating at resolve time (same as live).
-      const { tones, covered } = gridToBase(
-        rgba.subarray(i * size, (i + 1) * size),
-        w,
-        h,
-        quantizeContrast(1),
-        false,
-      );
-      tileRasters.set(tile.start + i, { w, h, tones, covered });
+      const frame = rgba.subarray(i * size, (i + 1) * size);
+      const { tones, covered } = gridToBase(frame, w, h, quantizeContrast(1), false);
+      const rgb = this.colour ? { rgb: colourPlane(frame, w * h) } : {};
+      tileRasters.set(tile.start + i, { w, h, tones, covered, ...rgb });
     }
     this.tileCache.set(t, tileRasters); // newest at the LRU tail
     while (this.tileCache.size > TILE_LRU) {
@@ -310,7 +310,7 @@ export async function exportLoop(
     if (input.videos.length > 0) cb.onStatus?.('Reading video elements…');
     for (const v of input.videos) {
       if (sources.has(v.assetId)) continue;
-      const src = new VideoTickSource(v.rec, v.bytes, v.rasterLong, v.clips);
+      const src = new VideoTickSource(v.rec, v.bytes, v.rasterLong, v.clips, v.colour);
       sources.set(v.assetId, src);
       await src.init(codec);
     }

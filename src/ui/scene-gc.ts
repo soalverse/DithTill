@@ -124,7 +124,7 @@ export function sweepSceneAssets(): SweepResult {
   for (const id of [...cache.keys()]) {
     if (!isManaged(id) || reachable.has(id)) continue;
     const a = cache.get(id);
-    let bytes = a ? a.tones.length + a.covered.length : 0;
+    let bytes = a ? a.tones.length + a.covered.length + (a.rgb?.length ?? 0) : 0;
     bytes += evictPaintHistory(id); // a paint layer also carries a snapshot stack
     if (isVideoAsset(id)) releaseVideoAsset(id); // pause element + revoke blob URL + decoder
     if (id.startsWith('img:')) evictImageSource(id); // the imported picture itself

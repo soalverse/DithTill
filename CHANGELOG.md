@@ -6,6 +6,51 @@ What changed in DithTill, release by release, written for the people who use it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Letters. Your pictures can be made of letters now, the menus moved over to give the canvas some room, and
+everything went violet.
+
+### Added
+
+- **ASCII**, a third **Style** next to Dither and Halftone: a layer is drawn in letters, bright
+  parts in heavy ones and dark parts in light ones. Photos and videos keep their own colours
+  (**Picture**), or use one ink in shades or a palette. Set the **Letter size**, turn up **Glow**
+  for a halo of tiny dots around the bright letters, and **Twinkle** to have every letter brighten
+  and fade in its own time. All three move with ∿, so the letters can breathe with the song. Text
+  layers keep their dots, since letters made of letters are a lot to ask of anyone's eyes.
+- Three animations for ASCII layers, under **Effects** in the Animate list (**+ Add effect**):
+  **Scramble** keeps swapping the letters while the picture holds, **Drop** runs bright streams of
+  letters through the picture, and **Rain** pours code out of the picture's edges and past it, all
+  the way to the edge of the canvas. Drop and Rain go **Down** or **Up**. Each has an **Amount** (∿
+  too) and a **Speed** that follows the beat, they can run together, and they always loop without a
+  jump. No red or blue pill required.
+
+### Changed
+
+- The side menus get out of your way. They start as two **slim bars** with the everyday buttons,
+  each with its name on it: Draw, Erase, Move, brush size and the Library on the left, and add,
+  your layers, Remove background, undo, play, save and settings on the right. **Look** and **Edit**
+  open the full menus, the arrow beside a menu folds it back, and the app remembers which you like.
+- Your layers are on the slim bar as little pictures of themselves. Tap one to pick it, or drag it up
+  or down to change what is on top.
+- The menus step aside on their own while something plays, and clear off completely while you draw,
+  so the brush never bumps into one.
+- **Cut out** is now called **Remove background**, because that is what it does.
+- The app opens in **Soalverse violet**. Any other theme you picked stays picked, and the rest are
+  still under Settings.
+- The website's front page wears the same violet and the same slim bars, so it matches the app you are
+  about to open.
+
+### Fixed
+
+- With **Whole canvas** picked, **Move** now moves every layer together instead of just the top one.
+  Click a layer first to move it on its own.
+- Closing the card on the website's front page now tells you how to draw on the screen behind it, and
+  its **?** and power buttons fit on a phone.
+- Layers keep their names when you reorder them. They used to swap names on the way, which made it
+  look like nothing had moved.
+
 ## [0.1.0] - 2026-11-09
 
 The first release. There is nothing to compare it to yet, so here is everything it does.

@@ -13,7 +13,9 @@ import { useLoopStore } from '../state/loop-store';
 import type { AudioReactEvent } from '../core/loop-events';
 import { hasMods, modKey, newWave, type ModParam } from '../core/modulators';
 import { liveTotalFrames } from './audio-engine';
-import { HALFTONE_SIZE_MIN } from '../core/cell-style';
+import { ASCII_CELL_W } from '../core/ascii-letters';
+import { HALFTONE_SIZE_MIN, LETTER_SIZE_DEFAULT } from '../core/cell-style';
+import { drawnStyle, type ScreenStyle } from '../core/print-screen';
 import { STYLE_EXTRAS } from '../core/visualizer';
 import { NOISE_TYPES } from './motion-presets';
 import { FX_DEFAULT, FX_ORDER, type FxKind, type LayerFx } from '../core/layer-fx';
@@ -31,6 +33,9 @@ export interface ParamInfo {
 const pct = (v: number) => `${Math.round(v)}%`;
 const dec = (v: number) => v.toFixed(2);
 const int = (v: number) => String(Math.round(v));
+/** A Letter size, read as how wide one letter is. */
+export const letterSizeLabel = (v: number): string => `${Math.round(v) * ASCII_CELL_W}px`;
+export const glowLabel = (v: number): string => (v <= 0 ? 'off' : pct(v));
 
 export function paramInfo(param: ModParam, node?: SceneNode): ParamInfo {
   switch (param) {
@@ -47,6 +52,17 @@ export function paramInfo(param: ModParam, node?: SceneNode): ParamInfo {
       return { label: 'Density', scale: 1, step: 1, format: int };
     case 'bitSize':
       return { label: 'Bit size', scale: 1, step: 1, format: (v) => `${Math.round(v)}px` };
+    case 'letterSize':
+      return {
+        label: 'Letter size',
+        scale: 1,
+        step: 1,
+        format: letterSizeLabel,
+      };
+    case 'glow':
+      return { label: 'Glow', scale: 1, step: 1, format: glowLabel };
+    case 'twinkle':
+      return { label: 'Twinkle', scale: 1, step: 1, format: glowLabel };
     case 'drift':
       return {
         label: 'Drift',
@@ -110,6 +126,10 @@ export function paramInfo(param: ModParam, node?: SceneNode): ParamInfo {
       return { label: 'Flow', scale: 1, step: 1, format: pct };
     case 'fx.trail.length':
       return { label: 'Length', scale: 1, step: 0.25, format: beatsLabel };
+    case 'fx.scramble.amount':
+    case 'fx.drop.amount':
+    case 'fx.rain.amount':
+      return { label: 'Amount', scale: 1, step: 1, format: pct };
     case 'fx.trail.fade':
       return { label: 'Fade', scale: 1, step: 1, format: pct };
   }
@@ -135,6 +155,14 @@ export function paramValue(
       return node?.look.density ?? canvas.density;
     case 'bitSize':
       return node?.look.bitSize ?? canvas.bitSize;
+    case 'letterSize': {
+      const look = node ? node.look : useSceneStore.getState().scene;
+      return look.letterSize ?? LETTER_SIZE_DEFAULT;
+    }
+    case 'glow':
+      return (node ? node.look.glow : useSceneStore.getState().scene.glow) ?? 0;
+    case 'twinkle':
+      return (node ? node.look.twinkle : useSceneStore.getState().scene.twinkle) ?? 0;
     case 'drift':
       return (node ? node.look.drift : useSceneStore.getState().scene.drift) ?? 0;
     case 'photo.brightness':
@@ -179,6 +207,12 @@ export function paramValue(
       return fxOf(node)?.trail?.length ?? FX_DEFAULT.trail.length;
     case 'fx.trail.fade':
       return fxOf(node)?.trail?.fade ?? FX_DEFAULT.trail.fade;
+    case 'fx.scramble.amount':
+      return fxOf(node)?.scramble?.amount ?? FX_DEFAULT.scramble.amount;
+    case 'fx.drop.amount':
+      return fxOf(node)?.drop?.amount ?? FX_DEFAULT.drop.amount;
+    case 'fx.rain.amount':
+      return fxOf(node)?.rain?.amount ?? FX_DEFAULT.rain.amount;
   }
 }
 
@@ -191,6 +225,9 @@ export const FX_PARAMS: Record<FxKind, ModParam[]> = {
   posterize: ['fx.posterize'],
   outline: ['fx.outline'],
   trail: ['fx.trail.length', 'fx.trail.fade'],
+  scramble: ['fx.scramble.amount'],
+  drop: ['fx.drop.amount'],
+  rain: ['fx.rain.amount'],
 };
 
 /** A trail Length: "¼ beat", "1.5 beats", "1 bar". */
@@ -218,12 +255,23 @@ export function setFxParam(node: SceneNode | undefined, param: ModParam, v: numb
   else if (param === 'fx.trail.length' && fx?.trail)
     st.setFx(id, 'trail', { ...fx.trail, length: v });
   else if (param === 'fx.trail.fade' && fx?.trail) st.setFx(id, 'trail', { ...fx.trail, fade: v });
+  else if (param === 'fx.scramble.amount' && fx?.scramble)
+    st.setFx(id, 'scramble', { ...fx.scramble, amount: v });
+  else if (param === 'fx.drop.amount' && fx?.drop) st.setFx(id, 'drop', { ...fx.drop, amount: v });
+  else if (param === 'fx.rain.amount' && fx?.rain) st.setFx(id, 'rain', { ...fx.rain, amount: v });
 }
 
+/** Each style's own sliders. */
+const STYLE_PARAMS: Record<ScreenStyle, ModParam[]> = {
+  dither: ['bitSize'],
+  halftone: ['dotSize', 'density'],
+  ascii: ['letterSize', 'glow', 'twinkle'],
+};
+
 /** The sliders a layer (or, with no layer, the canvas) can move, in panel order: its Look's
- *  (Halftone: Dot size + Density · Dither: Bit size), then its own. */
-export function movableParams(node: SceneNode | undefined, halftone: boolean): ModParam[] {
-  const look: ModParam[] = halftone ? ['dotSize', 'density', 'drift'] : ['bitSize', 'drift'];
+ *  (Halftone: Dot size + Density · Dither: Bit size · ASCII: Letter size, Glow + Twinkle), then its own. */
+export function movableParams(node: SceneNode | undefined, style: ScreenStyle): ModParam[] {
+  const look: ModParam[] = [...STYLE_PARAMS[style], 'drift'];
   if (!node) {
     const { canvasMotion: cm, canvasFx } = useSceneStore.getState();
     const out: ModParam[] = cm && NOISE_TYPES.has(cm.type) ? [...look, 'motion.amp'] : look;
@@ -246,9 +294,17 @@ export function movableParams(node: SceneNode | undefined, halftone: boolean): M
   return out;
 }
 
+/** Are its letters moving on their own (Scramble, Drop, Rain or Twinkle on an ASCII layer)? */
+export const lettersMove = (node: SceneNode): boolean =>
+  drawnStyle(node.kind, node.look.style ?? useSceneStore.getState().scene.style) === 'ascii' &&
+  !!(node.fx?.scramble || node.fx?.drop || node.fx?.rain || node.look.twinkle);
+
 /** Does this layer move at all (a Motion, a reaction or a moving slider)? */
 export const layerMoves = (node: SceneNode, reactions: readonly AudioReactEvent[]): boolean =>
-  !!node.motion || hasMods(node.mods) || reactions.some((r) => r.nodeId === node.id);
+  !!node.motion ||
+  hasMods(node.mods) ||
+  lettersMove(node) ||
+  reactions.some((r) => r.nodeId === node.id);
 
 /** The open row in the Animate list: `motion`, `react:<id>` or `mod:<param>` (one at a time,
  *  so the panel stays short). A slider's ∿ button opens its row here. */

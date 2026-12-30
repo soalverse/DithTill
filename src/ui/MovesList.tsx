@@ -27,6 +27,7 @@ import {
   movableParams,
   openMove,
   paramInfo,
+  lettersMove,
   paramValue,
   showLane,
   timelineSpan,
@@ -53,6 +54,7 @@ import {
 import { VIZ_BANDS } from './visualizer-node';
 import { EffectsList } from './EffectsList';
 import { beatLengthLabel, framesPerBeat } from '../core/tempo';
+import { drawnStyle, type ScreenStyle } from '../core/print-screen';
 import { vizFeature } from '../core/visualizer';
 import {
   MOD_RANGE,
@@ -83,7 +85,7 @@ export function MovesList({ nodeId, locked }: { nodeId: string; locked: boolean 
   const density = useSceneStore((s) => s.scene.density);
   const bitSize = useSceneStore((s) => s.scene.bitSize);
   // The layer's own style (each layer keeps its own look), else the canvas's.
-  const halftone = useSceneStore((s) => (node?.look.style ?? s.scene.style) === 'halftone');
+  const style = useSceneStore((s) => drawnStyle(node?.kind, node?.look.style ?? s.scene.style));
   const all = useLoopStore((s) => s.reactions);
   const recording = useLoopStore((s) => s.transport === 'recording');
   const reactions = all.length ? all.filter((r) => r.nodeId === nodeId) : NO_REACTIONS;
@@ -103,11 +105,12 @@ export function MovesList({ nodeId, locked }: { nodeId: string; locked: boolean 
   const modParams = (Object.keys(mods) as ModParam[]).filter((p) => mods[p]);
   const canvas = { dotSize, density, bitSize };
   const toggle = (k: string) => openMove(openKey === k ? null : k);
-  const sliders = movableParams(node, halftone);
+  const sliders = movableParams(node, style);
   // A layer's own Motion, or the Whole canvas Motion (the whole picture moving as one).
   const motion = node ? node.motion : canvasMotion;
   const amp = mods['motion.amp'];
-  const empty = !motion && reactions.length === 0 && modParams.length === 0;
+  const empty =
+    !motion && reactions.length === 0 && modParams.length === 0 && !(node && lettersMove(node));
 
   return (
     <div className="moves" ref={box}>
@@ -203,7 +206,7 @@ export function MovesList({ nodeId, locked }: { nodeId: string; locked: boolean 
           node={node}
           motion={motion}
           canvas={canvas}
-          halftone={halftone}
+          style={style}
           taken={modParams}
           onClose={() => setAdding(null)}
         />
@@ -686,7 +689,7 @@ function AddMoveMenu({
   node,
   motion,
   canvas,
-  halftone,
+  style,
   taken,
   onClose,
 }: {
@@ -695,7 +698,7 @@ function AddMoveMenu({
   node: SceneNode | undefined;
   motion: MotionDescriptor | null | undefined;
   canvas: { dotSize: number; density: number; bitSize: number };
-  halftone: boolean;
+  style: ScreenStyle;
   taken: ModParam[];
   onClose: () => void;
 }) {
@@ -724,7 +727,7 @@ function AddMoveMenu({
     fn();
     onClose();
   };
-  const sliders = movableParams(node, halftone).filter((p) => !taken.includes(p));
+  const sliders = movableParams(node, style).filter((p) => !taken.includes(p));
   // The Change it's that only go with the sound (Flash, Invert, Palette, Coarser), plus the
   // look hits this layer has no slider for (a drawing's Contrast / Brightness). Dot size is
   // always a slider (Halftone; a dither layer has none to change).

@@ -66,7 +66,8 @@ describe('print screens through the export walk', () => {
     const dec = UPNG.decode(
       png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer,
     );
-    expect(new Uint8Array(UPNG.toRGBA8(dec)[0])).toEqual(new Uint8Array(img.rgba));
+    // One comparison of the whole picture (value by value is slow enough to time out).
+    expect(Buffer.from(UPNG.toRGBA8(dec)[0]).equals(Buffer.from(img.rgba))).toBe(true);
   });
 
   it('indexing posterizes deterministically when a frame has over 256 colours', () => {

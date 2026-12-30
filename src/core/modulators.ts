@@ -20,6 +20,8 @@ import type { FeatureArray } from './audio-features';
 import {
   BIT_SIZE_MAX,
   BIT_SIZE_MIN,
+  LETTER_SIZE_MAX,
+  LETTER_SIZE_MIN,
   HALFTONE_DENSITY_MAX,
   HALFTONE_DENSITY_MIN,
   HALFTONE_SIZE_MAX,
@@ -102,6 +104,9 @@ export type ModParam =
   | 'dotSize'
   | 'density'
   | 'bitSize'
+  | 'letterSize'
+  | 'glow'
+  | 'twinkle'
   | 'drift'
   | 'photo.brightness'
   | 'photo.contrast'
@@ -124,7 +129,10 @@ export type ModParam =
   | 'fx.wave.size'
   | 'fx.wave.flow'
   | 'fx.trail.length'
-  | 'fx.trail.fade';
+  | 'fx.trail.fade'
+  | 'fx.scramble.amount'
+  | 'fx.drop.amount'
+  | 'fx.rain.amount';
 
 /** A layer's (or the canvas's) modulators: at most one per slider. */
 export type ModMap = Partial<Record<ModParam, Modulator>>;
@@ -136,6 +144,9 @@ export const MOD_RANGE: Record<ModParam, { min: number; max: number; int: boolea
   dotSize: { min: HALFTONE_SIZE_MIN, max: HALFTONE_SIZE_MAX, int: true },
   density: { min: HALFTONE_DENSITY_MIN, max: HALFTONE_DENSITY_MAX, int: true },
   bitSize: { min: BIT_SIZE_MIN, max: BIT_SIZE_MAX, int: true },
+  letterSize: { min: LETTER_SIZE_MIN, max: LETTER_SIZE_MAX, int: true },
+  glow: { min: 0, max: 100, int: true },
+  twinkle: { min: 0, max: 100, int: true },
   drift: { min: 0, max: DRIFT_MAX, int: false },
   'photo.brightness': { min: -100, max: 100, int: true },
   'photo.contrast': { min: 0.5, max: 2.5, int: false },
@@ -158,6 +169,9 @@ export const MOD_RANGE: Record<ModParam, { min: number; max: number; int: boolea
   'fx.wave.flow': { ...FX_RANGE.waveFlow, int: false },
   'fx.trail.length': { ...FX_RANGE.trailLength, int: false },
   'fx.trail.fade': { ...FX_RANGE.trailFade, int: true },
+  'fx.scramble.amount': { ...FX_RANGE.letters, int: true },
+  'fx.drop.amount': { ...FX_RANGE.letters, int: true },
+  'fx.rain.amount': { ...FX_RANGE.letters, int: true },
 };
 
 /** A new move on a slider sitting at `value`: FROM = where it sits, TO = 40% of the range

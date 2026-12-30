@@ -10,6 +10,7 @@
 // layer's own cells, so they turn and grow with the layer; Mirror / Kaleidoscope / Wave move
 // the picture's coverage too (a drawing's shape mirrors with it).
 // =============================================================================
+import type { FallDir } from './letter-moves';
 import type { CachedAsset } from './scene-resolver';
 
 export type MirrorMode = 'lr' | 'tb' | 'quad';
@@ -26,6 +27,11 @@ export interface LayerFx {
   /** Trail (step 2): Echo = fading copies where the layer was; Smear = its picture keeps
    *  the brightest of its recent past. Length in beats, Fade 0..100. */
   trail?: { kind: TrailKind; length: number; fade: number };
+  /** ASCII only (core/letter-moves): Scramble swaps the letters, Drop makes them fall.
+   *  Amount 0..100; speed in changes / rows per beat. */
+  scramble?: { amount: number; speed: number };
+  drop?: { dir: FallDir; amount: number; speed: number };
+  rain?: { dir: FallDir; amount: number; speed: number };
 }
 export type FxKind = keyof LayerFx;
 
@@ -38,7 +44,16 @@ export const FX_ORDER: readonly FxKind[] = [
   'posterize',
   'outline',
   'trail',
+  'scramble',
+  'drop',
+  'rain',
 ];
+
+/** The effects on an ASCII layer's letters: they leave its picture alone. */
+export const LETTER_FX = ['scramble', 'drop', 'rain'] as const satisfies readonly FxKind[];
+export const isLetterFx = (k: FxKind): boolean => (LETTER_FX as readonly FxKind[]).includes(k);
+/** The effects that are not a step on the layer's own picture. */
+const NOT_PICTURE: readonly FxKind[] = ['trail', ...LETTER_FX];
 
 export const FX_LABEL: Record<FxKind, string> = {
   mirror: 'Mirror',
@@ -48,6 +63,9 @@ export const FX_LABEL: Record<FxKind, string> = {
   posterize: 'Posterize',
   outline: 'Outline',
   trail: 'Trail',
+  scramble: 'Scramble',
+  drop: 'Drop',
+  rain: 'Rain',
 };
 
 /** What an effect starts at when it is added. */
@@ -59,6 +77,9 @@ export const FX_DEFAULT: { [K in FxKind]-?: NonNullable<LayerFx[K]> } = {
   posterize: { steps: 4 },
   outline: { strength: 50 },
   trail: { kind: 'echo', length: 1, fade: 60 },
+  scramble: { amount: 100, speed: 4 },
+  drop: { dir: 'down', amount: 60, speed: 14 },
+  rain: { dir: 'down', amount: 60, speed: 12 },
 };
 
 export const TRAIL_KINDS: readonly TrailKind[] = ['echo', 'smear'];
@@ -83,23 +104,27 @@ export const FX_RANGE = {
   waveFlow: { min: 0, max: 100 },
   trailLength: { min: 0.25, max: 4 },
   trailFade: { min: 0, max: 100 },
+  letters: { min: 0, max: 100 },
+  scrambleSpeed: { min: 0.5, max: 12 },
+  dropSpeed: { min: 2, max: 40 },
 } as const;
 
 /** Does this layer have any effect? */
 export const hasFx = (fx: LayerFx | undefined): fx is LayerFx =>
   !!fx && FX_ORDER.some((k) => fx[k] !== undefined);
 
-type Raster = Pick<CachedAsset, 'w' | 'h' | 'tones' | 'covered' | 'per'>;
+type Raster = Pick<CachedAsset, 'w' | 'h' | 'tones' | 'covered' | 'rgb' | 'per'>;
 
 /** The layer's raster through its effects (the original when it has none). Only tones,
- *  coverage and Detail travel: an effected picture drops its exact-luma / ink planes. */
+ *  coverage, the picture's colours and Detail travel: an effected picture drops its exact-luma / ink planes. */
 export function applyLayerFx<R extends Raster>(r: R, fx: LayerFx | undefined): R | CachedAsset {
-  if (!hasFx(fx) || FX_ORDER.every((k) => k === 'trail' || fx[k] === undefined)) return r;
+  if (!hasFx(fx) || FX_ORDER.every((k) => NOT_PICTURE.includes(k) || fx[k] === undefined)) return r;
   let cur: CachedAsset = {
     w: r.w,
     h: r.h,
     tones: r.tones,
     covered: r.covered,
+    ...(r.rgb ? { rgb: r.rgb } : {}),
     ...(r.per ? { per: r.per } : {}),
   };
   const per = r.per ?? 1;
@@ -117,8 +142,12 @@ const fresh = (r: CachedAsset): CachedAsset => ({
   h: r.h,
   tones: new Uint8Array(r.w * r.h),
   covered: new Uint8Array(r.w * r.h),
+  ...(r.rgb ? { rgb: new Uint8Array(r.rgb.length) } : {}),
   ...(r.per ? { per: r.per } : {}),
 });
+
+/** The picture's colours unchanged (an effect that only moves tones). */
+const own = (r: CachedAsset): Pick<CachedAsset, 'rgb'> => (r.rgb ? { rgb: r.rgb } : {});
 
 /** Copy cell (sx, sy) of `r` into cell i of `o` (outside the picture = uncovered). */
 function take(r: CachedAsset, o: CachedAsset, i: number, sx: number, sy: number): void {
@@ -126,6 +155,7 @@ function take(r: CachedAsset, o: CachedAsset, i: number, sx: number, sy: number)
   const j = sy * r.w + sx;
   o.tones[i] = r.tones[j];
   o.covered[i] = r.covered[j];
+  if (r.rgb && o.rgb) for (let c = 0; c < 3; c++) o.rgb[i * 3 + c] = r.rgb[j * 3 + c];
 }
 
 /** Mirror: the left (top) half reflected onto the right (bottom); 4-way = both. */
@@ -187,7 +217,23 @@ function wave(r: CachedAsset, amount: number, size: number, flow: number): Cache
  *  uncovered cells never darken it). Two separable passes, integer sums. */
 function blur(r: CachedAsset, rad: number): CachedAsset {
   if (rad <= 0) return r;
-  const { w, h, tones, covered } = r;
+  const o: CachedAsset = { ...r, tones: blurPlane(r, r.tones, rad), covered: r.covered.slice() };
+  if (r.rgb) {
+    const rgb = new Uint8Array(r.rgb.length);
+    for (let c = 0; c < 3; c++) {
+      const plane = blurPlane(
+        r,
+        r.tones.map((_, i) => r.rgb![i * 3 + c]),
+        rad,
+      );
+      for (let i = 0; i < plane.length; i++) rgb[i * 3 + c] = plane[i];
+    }
+    o.rgb = rgb;
+  }
+  return o;
+}
+function blurPlane(r: CachedAsset, tones: Uint8Array, rad: number): Uint8Array {
+  const { w, h, covered } = r;
   const sumH = new Float64Array(w * h);
   const cntH = new Float64Array(w * h);
   for (let y = 0; y < h; y++) {
@@ -211,7 +257,7 @@ function blur(r: CachedAsset, rad: number): CachedAsset {
       }
     }
   }
-  const o: CachedAsset = { ...fresh(r), covered: covered.slice() };
+  const out = new Uint8Array(w * h);
   for (let x = 0; x < w; x++) {
     let s = 0;
     let c = 0;
@@ -228,17 +274,17 @@ function blur(r: CachedAsset, rad: number): CachedAsset {
       }
       if (y >= 0) {
         const i = y * w + x;
-        o.tones[i] = covered[i] && c > 0 ? Math.round(s / c) : tones[i];
+        out[i] = covered[i] && c > 0 ? Math.round(s / c) : tones[i];
       }
     }
   }
-  return o;
+  return out;
 }
 
 /** Posterize: `steps` flat tone bands, black and white included. */
 function posterize(r: CachedAsset, steps: number): CachedAsset {
   const n = Math.max(2, Math.round(steps));
-  const o: CachedAsset = { ...fresh(r), covered: r.covered.slice() };
+  const o: CachedAsset = { ...fresh(r), covered: r.covered.slice(), ...own(r) };
   for (let i = 0; i < r.tones.length; i++)
     o.tones[i] = Math.round((Math.round((r.tones[i] * (n - 1)) / 255) * 255) / (n - 1));
   return o;
@@ -248,7 +294,7 @@ function posterize(r: CachedAsset, steps: number): CachedAsset {
  *  edge strength); `strength` 0..100 sets how bright an edge gets. Keeps the shape. */
 function outline(r: CachedAsset, strength: number): CachedAsset {
   const { w, h, tones, covered } = r;
-  const o: CachedAsset = { ...fresh(r), covered: covered.slice() };
+  const o: CachedAsset = { ...fresh(r), covered: covered.slice(), ...own(r) };
   const at = (x: number, y: number): number => {
     const cx = x < 0 ? 0 : x >= w ? w - 1 : x;
     const cy = y < 0 ? 0 : y >= h ? h - 1 : y;

@@ -39,6 +39,8 @@ export interface Composite {
    *  canvas dot colour) — a saved canvas keeps its layers' dot colours. */
   ink?: Uint8Array;
   inks?: Swatch[];
+  /** v8: the picture's own colours (3 bytes per cell), when a layer was drawn in them. */
+  rgb?: Uint8Array;
 }
 
 /** The exact pre-dither luma (0..65280) of composite cell `i`. */

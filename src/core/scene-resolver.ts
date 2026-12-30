@@ -33,7 +33,8 @@ import {
 import { PackedIndexBuffer } from './packed-index-buffer';
 import { applyLayerFx } from './layer-fx';
 import type { PaletteId } from './dither-constants';
-import { clampRgb, rgbTone, type Rgb, type Swatch } from './color';
+import { clampRgb, resolveInk, rgbTone, type Rgb, type Swatch } from './color';
+import { drawnColour } from './picture-colour';
 import type { Composite } from './composite';
 import type { Look, SceneNode } from '../state/scene-store';
 
@@ -50,6 +51,9 @@ export interface CachedAsset {
    *  this so it reopens with the same dots. Absent = every cell inherits. */
   ink?: Uint8Array;
   inks?: Swatch[];
+  /** The picture's own colours, 3 bytes per cell (core/picture-colour). Photos, videos and
+   *  canvases saved with them; absent = the layer has none. */
+  rgb?: Uint8Array;
   /** Picture values per canvas square: 1 = one per square (Normal,
    *  every stored element); 4 = Fine. A layer's footprint in squares is w / per. */
   per?: number;
@@ -79,6 +83,9 @@ export interface SceneGrid {
    *  when some cell overrides (else the grid keeps the old shape, byte-identical). */
   ink?: Uint8Array;
   inks?: Swatch[];
+  /** The canvas's own colours (3 bytes per cell), present only when some layer is drawn in
+   *  its picture's colours: that layer's cells carry them, the rest their layer's ink. */
+  rgb?: Uint8Array;
   /** Picture values per canvas square: 1 = one per square (Normal,
    *  every stored element); 4 = Fine. A layer's footprint in squares is w / per. */
   per?: number;
@@ -140,6 +147,9 @@ interface Prepared {
   /** The layer's dot-ink override slot (0 = none) and its saved per-cell slot remap. */
   inkSlot: number;
   inkMap: Uint8Array | null;
+  /** Drawn in its picture's own colours, and the ink its cells have otherwise. */
+  ownColours: boolean;
+  flatInk: Rgb;
 }
 
 /** Block-average an element's covered PRE-dither tones by an integer factor f (≥ 2) into
@@ -282,8 +292,11 @@ export function resolveSceneGrid(input: SceneResolveInput): SceneGrid {
         asset.ink && asset.inks
           ? Uint8Array.from(asset.inks, (s, j) => (j === 0 ? 0 : slotOf(s)))
           : null,
+      ownColours: !!asset.rgb && drawnColour(look.style, look.colourMode) === 'picture',
+      flatInk: resolveInk(look.dotInk ?? null, look.palette),
     });
   }
+  const rgb = prepared.some((p) => p.ownColours) ? new Uint8Array(SW * SH * 3) : undefined;
 
   for (let y = 0; y < SH; y++) {
     for (let x = 0; x < SW; x++) {
@@ -355,6 +368,9 @@ export function resolveSceneGrid(input: SceneResolveInput): SceneGrid {
       pal[i] = t.palIndex;
       dSize[i] = t.dotSize;
       dGrow[i] = t.dotGrow ? 1 : 0;
+      if (rgb)
+        for (let c = 0; c < 3; c++)
+          rgb[i * 3 + c] = t.ownColours ? t.asset.rgb![topAi * 3 + c] : t.flatInk[c];
       ink[i] = t.inkSlot || (t.inkMap ? t.inkMap[t.asset.ink![topAi]] : 0);
       // Element-local dither coordinates — the load-bearing rule.
       const qx = t.pixelExact ? topEx : x - t.ax;
@@ -378,6 +394,7 @@ export function resolveSceneGrid(input: SceneResolveInput): SceneGrid {
     dGrow,
     fine,
     ...(inks.length > 1 ? { ink, inks } : {}),
+    ...(rgb ? { rgb } : {}),
   };
 }
 
@@ -406,8 +423,11 @@ export function sceneToneComposite(grid: SceneGrid, backgroundTone?: number): Co
   // The fine plane rides along only when it carries something (else the composite keeps
   // the old 8-bit shape → byte-identical saves/ids for scenes with no exact cells).
   const anyFine = !!grid.fine && grid.fine.some((v) => v !== 0);
-  // Per-layer dot colours ride along the same way.
-  const inkPart = grid.ink && grid.inks ? { ink: grid.ink, inks: grid.inks } : {};
+  // Per-layer dot colours and the picture's own colours ride along the same way.
+  const inkPart = {
+    ...(grid.ink && grid.inks ? { ink: grid.ink, inks: grid.inks } : {}),
+    ...(grid.rgb ? { rgb: grid.rgb } : {}),
+  };
   if (backgroundTone === undefined) {
     return anyFine
       ? {

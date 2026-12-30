@@ -55,11 +55,12 @@ export async function ensureAssets(assetIds: string[]): Promise<boolean> {
       continue;
     }
     // Session first (a reopened project's media), then the Library.
-    const [tones, covered, fine, ink] = await Promise.all([
+    const [tones, covered, fine, ink, rgb] = await Promise.all([
       getAssetBytes(rec.tonesHash),
       getAssetBytes(rec.coveredHash),
       rec.fineHash ? getAssetBytes(rec.fineHash) : Promise.resolve(undefined),
       rec.inkHash ? getAssetBytes(rec.inkHash) : Promise.resolve(undefined),
+      rec.rgbHash ? getAssetBytes(rec.rgbHash) : Promise.resolve(undefined),
     ]);
     if (!tones || !covered) continue;
     cache.set(id, {
@@ -71,8 +72,14 @@ export async function ensureAssets(assetIds: string[]): Promise<boolean> {
       ...(fine ? { fine: new Uint8Array(fine) } : {}),
       // v6 per-layer dot colours: the saved canvas keeps its dots.
       ...(ink && rec.inks ? { ink: new Uint8Array(ink), inks: rec.inks } : {}),
+      // v8 the picture's own colours.
+      ...(rgb ? { rgb: new Uint8Array(rgb) } : {}),
     });
     loaded = true;
   }
   return loaded;
 }
+
+/** Does this layer's picture have colours of its own (a photo, a video, a canvas saved with
+ *  them)? Drawings, text and visualizers don't. */
+export const hasOwnColours = (assetId: string): boolean => !!cache.get(assetId)?.rgb;

@@ -24,6 +24,7 @@ import {
   registerResolutionTracking,
   type SceneNode,
 } from '../state/scene-store';
+import { colourPlane } from '../core/picture-colour';
 import { gridToBase } from '../state/stage-store';
 import { quantizeContrast } from '../core/dither-constants';
 import { layerTick, tickTimeSeconds, videoRasterDims } from '../core/video-frames';
@@ -100,6 +101,7 @@ function grab(entry: VideoEntry): void {
   const { tones, covered } = gridToBase(rgba, asset.w, asset.h, quantizeContrast(1), false);
   asset.tones.set(tones);
   asset.covered.set(covered);
+  asset.rgb?.set(colourPlane(rgba, asset.w * asset.h));
 }
 
 /** The timing clips of the layer showing this video, if timed. */
@@ -219,6 +221,7 @@ export async function ensureVideoAsset(
       h,
       tones: new Uint8Array(w * h),
       covered: new Uint8Array(w * h),
+      rgb: new Uint8Array(w * h * 3),
       per: detailFactor(),
     },
     seq: 0,
@@ -287,7 +290,14 @@ export function rebuildVideoRasters(long: number, per = 1): Array<[string, Cache
     if (w === e.asset.w && h === e.asset.h && (e.asset.per ?? 1) === per) return;
     e.canvas.width = w;
     e.canvas.height = h;
-    e.asset = { w, h, tones: new Uint8Array(w * h), covered: new Uint8Array(w * h), per };
+    e.asset = {
+      w,
+      h,
+      tones: new Uint8Array(w * h),
+      covered: new Uint8Array(w * h),
+      rgb: new Uint8Array(w * h * 3),
+      per,
+    };
     if (e.video.readyState >= 2) grab(e); // repaint at the new dims from the current frame
     out.push([id, e.asset]);
   });

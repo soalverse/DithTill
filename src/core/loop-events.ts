@@ -15,7 +15,7 @@
 // the live speed knob never appear here, so the export is speed-invariant.
 // =============================================================================
 import { MATRIX_IDS, PALETTE_IDS, isDiffusion } from './dither-constants';
-import { HALFTONE_SIZE_MAX, HALFTONE_SIZE_MIN } from './cell-style';
+import { HALFTONE_SIZE_MAX, HALFTONE_SIZE_MIN, LETTER_SIZE_DEFAULT } from './cell-style';
 import type {
   Look,
   LookOverride,
@@ -720,6 +720,12 @@ function foldFx(
       length: mod('fx.trail.length', fx.trail.length),
       fade: mod('fx.trail.fade', fx.trail.fade),
     };
+  if (fx.scramble && mods['fx.scramble.amount'])
+    fx.scramble = { ...fx.scramble, amount: mod('fx.scramble.amount', fx.scramble.amount) };
+  if (fx.drop && mods['fx.drop.amount'])
+    fx.drop = { ...fx.drop, amount: mod('fx.drop.amount', fx.drop.amount) };
+  if (fx.rain && mods['fx.rain.amount'])
+    fx.rain = { ...fx.rain, amount: mod('fx.rain.amount', fx.rain.amount) };
   return fx;
 }
 
@@ -735,7 +741,7 @@ function applyNodeMods(n: SceneNode, ctx: ModContext, out: Map<string, number>):
   };
   if (mods.opacity) n.opacity = mod('opacity', n.opacity ?? 100);
   // The layer's own Look sliders.
-  if (mods.dotSize || mods.density || mods.bitSize)
+  if (mods.dotSize || mods.density || mods.bitSize || mods.letterSize || mods.glow || mods.twinkle)
     n.look = {
       ...n.look,
       ...(mods.dotSize && n.look.dotSize !== undefined
@@ -747,6 +753,11 @@ function applyNodeMods(n: SceneNode, ctx: ModContext, out: Map<string, number>):
       ...(mods.bitSize && n.look.bitSize !== undefined
         ? { bitSize: mod('bitSize', n.look.bitSize) }
         : {}),
+      ...(mods.letterSize
+        ? { letterSize: mod('letterSize', n.look.letterSize ?? LETTER_SIZE_DEFAULT) }
+        : {}),
+      ...(mods.glow ? { glow: mod('glow', n.look.glow ?? 0) } : {}),
+      ...(mods.twinkle ? { twinkle: mod('twinkle', n.look.twinkle ?? 0) } : {}),
     };
   if (
     n.image &&
@@ -859,12 +870,35 @@ export function evaluateScene(
     modValues.set(modKey('', 'bitSize'), bitSize);
     baseScene = { ...baseScene, bitSize };
   }
+  let letterSize: number | undefined;
+  if (cm?.letterSize) {
+    const base = baseScene.letterSize ?? LETTER_SIZE_DEFAULT;
+    letterSize = modulate('letterSize', base, cm.letterSize, modKey('', 'letterSize'), modCtx);
+    modValues.set(modKey('', 'letterSize'), letterSize);
+    baseScene = { ...baseScene, letterSize };
+  }
+  let glow: number | undefined;
+  if (cm?.glow) {
+    glow = modulate('glow', baseScene.glow ?? 0, cm.glow, modKey('', 'glow'), modCtx);
+    modValues.set(modKey('', 'glow'), glow);
+    baseScene = { ...baseScene, glow };
+  }
+  let twinkle: number | undefined;
+  if (cm?.twinkle) {
+    const base = baseScene.twinkle ?? 0;
+    twinkle = modulate('twinkle', base, cm.twinkle, modKey('', 'twinkle'), modCtx);
+    modValues.set(modKey('', 'twinkle'), twinkle);
+    baseScene = { ...baseScene, twinkle };
+  }
   // A Whole canvas move moves EVERY layer together (each layer keeps its own look,
   // P4): the moving value is every layer's this frame. A layer's own move still wins.
   const canvasLook: LookOverride = {
     ...(cm?.dotSize ? { dotSize: baseScene.dotSize } : {}),
     ...(dotDensity !== undefined ? { density: dotDensity } : {}),
     ...(bitSize !== undefined ? { bitSize } : {}),
+    ...(letterSize !== undefined ? { letterSize } : {}),
+    ...(glow !== undefined ? { glow } : {}),
+    ...(twinkle !== undefined ? { twinkle } : {}),
   };
   if (Object.keys(canvasLook).length)
     for (const n of work.values()) n.look = { ...n.look, ...canvasLook };
@@ -874,6 +908,12 @@ export function evaluateScene(
   for (const n of work.values()) {
     const g = grainOffset(n, cm, modCtx, modValues);
     if (g) n.grain = g;
+    // The letter animations go round with the canvas loop.
+    if (n.fx?.scramble || n.fx?.drop || n.fx?.rain || (n.look.twinkle ?? baseScene.twinkle))
+      n.lettersAt = {
+        turns: Math.max(0, modCtx.absFrame) / Math.max(1, frames),
+        beats: opts?.beat?.loopBeats ?? frames / driftFpb(modCtx),
+      };
   }
   // The Whole canvas effects' moving amounts (J5).
   let canvasFx = opts?.canvasFx ?? undefined;

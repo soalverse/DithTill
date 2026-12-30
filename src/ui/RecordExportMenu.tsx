@@ -9,6 +9,7 @@ import { beatClock, exportAudioInputs } from './audio-engine';
 import { timelineSpan } from './moves';
 import { BEATS_PER_BAR, BPM_DEFAULT } from '../core/tempo';
 import { pickExportLength } from '../state/export-length-store';
+import { drawnColour } from '../core/picture-colour';
 import { videoRasterLongForCoverage } from './image-to-grid';
 import { modulatedPhotoRaster } from './image-layers';
 import { ensureAssets, getAssetCache } from './scene-assets';
@@ -171,7 +172,20 @@ export function RecordExportMenu() {
               sceneLatticeDims.h,
               sceneLatticeLong,
             );
-            videos.push({ assetId: n.assetId, rec, bytes, rasterLong, per, clips: n.clips });
+            // Its colours are decoded only when some layer of it is drawn in them.
+            const colour = scene.nodes.some((m) => {
+              const l = { ...scene.scene, ...m.look };
+              return m.assetId === n.assetId && drawnColour(l.style, l.colourMode) === 'picture';
+            });
+            videos.push({
+              assetId: n.assetId,
+              rec,
+              bytes,
+              rasterLong,
+              per,
+              colour,
+              clips: n.clips,
+            });
           }
           const loop = useLoopStore.getState();
           // v15: the Loop-Sound inputs as plain data (null = silent MP4). Gathered

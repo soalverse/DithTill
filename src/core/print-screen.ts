@@ -13,6 +13,8 @@
 // - The dither decision is the ONE quantizer (`quantizeLum` + the threshold tables in
 //   dither-constants); dot edges use the shared coverage functions (cell-style).
 // - Text (`led`) keeps its LED rule: one letter dot = one dot / bit on its own cell.
+// - ASCII draws one letter per cell, picked by the tone; its shade is how much ink the
+//   letter carries (the same coverage steps as a dot's soft edge).
 // - Opacity thins the layer (fewer / smaller dots), every dot keeps its full colour.
 // - Inks OVERPRINT: lighter where they meet on a dark (or transparent) background,
 //   darker on a light one; a `solid` layer first clears what's under its shape.
@@ -38,28 +40,53 @@ import {
 import {
   HALFTONE_DENSITY_DEFAULT,
   HALFTONE_SIZE_DEFAULT,
+  LETTER_SIZE_DEFAULT,
   ROUND_AA_LEVELS,
   halftoneSpacing,
   roundCoverageLevel,
   squareCoverageLevel,
 } from './cell-style';
+import { ASCII_CELL_H, ASCII_CELL_W, asciiLetter, letterDots, letterNoise } from './ascii-letters';
+import { GLOW_CELLS, GLOW_REACH, scatterGlow, type LitLetter } from './letter-glow';
+import { RAIN_EDGE_TONE, rainStreams, type RainEdge } from './letter-rain';
+import { movedLetter, dropTone, twinkleShade, type LetterMoves } from './letter-moves';
+import { pictureInk, pictureShade } from './picture-colour';
 import { CELL_RENDER_SCALE } from './scene-resolver';
 import type { Rgb } from './color';
 import type { Look, Placement } from '../state/scene-store';
 
-/** A layer's ink: one colour, or dither between a palette's shades. */
-export type ScreenColour = { mode: 'ink'; ink: Rgb } | { mode: 'palette'; palette: PaletteId };
+/** A layer's ink: one colour, a palette's shades, or the picture's own
+ *  colours (`ink` where it has none). */
+export type ScreenColour =
+  | { mode: 'ink'; ink: Rgb }
+  | { mode: 'palette'; palette: PaletteId }
+  | { mode: 'picture'; ink: Rgb };
+export type ColourMode = ScreenColour['mode'];
+
+/** How a layer is drawn: square bits, a dot screen, or letters. */
+export type ScreenStyle = 'dither' | 'halftone' | 'ascii';
+
+/** The style a layer is DRAWN in: text is already made of dots, so it never turns into
+ *  letters made of letters; an ASCII look leaves it as Dither. */
+export const drawnStyle = (kind: string | undefined, style: ScreenStyle): ScreenStyle =>
+  kind === 'text' && style === 'ascii' ? 'dither' : style;
 
 /** One layer's look. Pixel sizes are at the live render scale
  *  (CELL_RENDER_SCALE px per scene cell) and scale with the output. */
 export interface ScreenLook {
-  style: 'dither' | 'halftone';
+  style: ScreenStyle;
   colour: ScreenColour;
   /** The Pattern: a threshold table or an error-diffusion recipe (dither bits
    *  only); Halftone's on/off when Tonal is off reads its threshold stand-in. */
   pattern: PatternId;
   /** Dither: one bit's side (px). */
   bitSize: number;
+  /** ASCII: one letter dot's side (px). Absent = the default. */
+  letterSize?: number;
+  /** ASCII: how much the letters glow, 0..100. Absent = none. */
+  glow?: number;
+  /** ASCII: this frame's Scramble / Drop. Absent = the letters stay put. */
+  moves?: LetterMoves;
   /** Halftone dot shape. */
   shape: 'circle' | 'square';
   /** Halftone: the largest dot's diameter (px). */
@@ -96,6 +123,9 @@ export const LAYER_LOOK_KEYS = [
   'angle',
   'dotsTurn',
   'bitSize',
+  'letterSize',
+  'glow',
+  'twinkle',
   'colourMode',
   'drift',
   'driftDir',
@@ -110,7 +140,7 @@ export const LOOK_SCREEN_DEFAULT = {
   angle: 45,
   dotsTurn: false,
   bitSize: CELL_RENDER_SCALE,
-  colourMode: 'ink' as 'ink' | 'palette',
+  colourMode: 'ink' as ColourMode,
 };
 
 /** The Look's screen fields that mirror a canvas-wide cell style + density: 'square' =
@@ -148,6 +178,8 @@ export interface ScreenRaster {
   h: number;
   tones: Uint8Array;
   covered: Uint8Array;
+  /** The picture's own colours, 3 bytes per cell (photos and videos). */
+  rgb?: Uint8Array;
   /** Picture values per canvas square (Detail; default 1). */
   per?: number;
 }
@@ -217,27 +249,62 @@ function satOf(r: ScreenRaster, crop: ScreenLayer['crop']): Sat {
   }
   return { w: r.w, sum, cnt };
 }
-/** Mean tone of the covered cells in a box around (ex, ey) of half-size `half` (raster
- *  cells), and the covered share of the box. A box under one cell reads that cell. */
+/** The raster cells a box around (ex, ey) of half-size `half` × `halfY` takes in, before it is
+ *  cut to the raster: [x0, x1, y0, y1). A side under one cell is that cell. */
+function boxOf(
+  ex: number,
+  ey: number,
+  half: number,
+  halfY: number,
+): [number, number, number, number] {
+  const x0 = half < 0.5 ? Math.floor(ex) : Math.round(ex - half);
+  const y0 = halfY < 0.5 ? Math.floor(ey) : Math.round(ey - halfY);
+  return [
+    x0,
+    half < 0.5 ? x0 + 1 : Math.round(ex + half),
+    y0,
+    halfY < 0.5 ? y0 + 1 : Math.round(ey + halfY),
+  ];
+}
+
+/** The mean colour of the covered (and uncropped) cells in a box; null = none. */
+function sampleColour(
+  r: ScreenRaster,
+  rgb: Uint8Array,
+  crop: ScreenLayer['crop'],
+  box: [number, number, number, number],
+): [number, number, number] | null {
+  const x0 = Math.max(0, box[0], crop ? crop.x : 0);
+  const x1 = Math.min(r.w, box[1], crop ? crop.x + crop.w : r.w);
+  const y0 = Math.max(0, box[2], crop ? crop.y : 0);
+  const y1 = Math.min(r.h, box[3], crop ? crop.y + crop.h : r.h);
+  let cr = 0;
+  let cg = 0;
+  let cb = 0;
+  let n = 0;
+  for (let y = Math.ceil(y0); y < y1; y++)
+    for (let x = Math.ceil(x0); x < x1; x++) {
+      const i = y * r.w + x;
+      if (!r.covered[i]) continue;
+      cr += rgb[i * 3];
+      cg += rgb[i * 3 + 1];
+      cb += rgb[i * 3 + 2];
+      n++;
+    }
+  return n ? [cr / n, cg / n, cb / n] : null;
+}
+
+/** Mean tone of the covered cells in a box around (ex, ey) of half-size `half` × `halfY`
+ *  (raster cells), and the covered share of the box. A side under one cell reads that cell. */
 function sampleBox(
   r: ScreenRaster,
   sat: Sat,
   ex: number,
   ey: number,
   half: number,
+  halfY = half,
 ): { tone: number; cov: number } {
-  let x0: number, x1: number, y0: number, y1: number;
-  if (half < 0.5) {
-    x0 = Math.floor(ex);
-    y0 = Math.floor(ey);
-    x1 = x0 + 1;
-    y1 = y0 + 1;
-  } else {
-    x0 = Math.round(ex - half);
-    x1 = Math.round(ex + half);
-    y0 = Math.round(ey - half);
-    y1 = Math.round(ey + half);
-  }
+  let [x0, x1, y0, y1] = boxOf(ex, ey, half, halfY);
   const n = (x1 - x0) * (y1 - y0);
   x0 = Math.max(0, x0);
   y0 = Math.max(0, y0);
@@ -309,7 +376,7 @@ export function renderPrintScreen(input: PrintScreenInput): PrintFrame {
 }
 
 /** Where a layer's marks go when it is drawn as VECTORS (the SVG export) instead of pixels:
- *  each dot / bit with its screen matrix, and the rows of its shape a Solid layer clears. */
+ *  each dot / bit with its screen matrix and ink step (0..ROUND_AA_LEVELS), and the rows of its shape a Solid layer clears. */
 interface VectorSink {
   mark: (
     kind: 'circle' | 'square' | 'bit',
@@ -318,6 +385,7 @@ interface VectorSink {
     y: number,
     rad: number,
     colour: number,
+    level: number,
   ) => void;
   solidRun: (x0: number, x1: number, y: number) => void;
 }
@@ -395,6 +463,16 @@ function drawLayer(
   const sAvg = Math.sqrt(Math.abs(psx * psy));
   const f = turn ? sAvg : 1; // screen unit → output px (for dot edges)
 
+  // ASCII: one letter dot's side, in screen units.
+  const letterPx = Math.max(1, Math.round((look.letterSize ?? LETTER_SIZE_DEFAULT) * k));
+  const glow = look.style === 'ascii' && !layer.led ? (look.glow ?? 0) : 0;
+  // Rain pours past the layer, so it is drawn to the canvas's edge (every edge when the
+  // letters turn with the layer).
+  const rain =
+    look.style === 'ascii' && !layer.led && (look.moves?.rain?.amount ?? 0) > 0
+      ? look.moves!.rain!
+      : null;
+
   // The layer's output box (its raster or crop corners), widened for whole dots.
   const cx0 = crop ? crop.x : 0;
   const cy0 = crop ? crop.y : 0;
@@ -402,7 +480,11 @@ function drawLayer(
   const cy1 = crop ? crop.y + crop.h : r.h;
   const corners = [toOutput(cx0, cy0), toOutput(cx1, cy0), toOutput(cx0, cy1), toOutput(cx1, cy1)];
   const big =
-    Math.max(look.dotSize, look.bitSize, halftoneSpacing(look.density)) * k * Math.max(1, f) + 2;
+    (look.style === 'ascii'
+      ? (ASCII_CELL_H + (glow > 0 ? GLOW_REACH : 0)) * letterPx
+      : Math.max(look.dotSize, look.bitSize, halftoneSpacing(look.density)) * k) *
+      Math.max(1, f) +
+    2;
   // The animation window in output px (whole pixels): marks whose centre is inside
   // show whole, so the box is widened by a mark's reach.
   const win = layer.window ?? null;
@@ -411,10 +493,15 @@ function drawLayer(
   const wx1 = win ? Math.round((win.x + win.w) * scale) : W;
   const wy1 = win ? Math.round((win.y + win.h) * scale) : H;
   const pad = win ? Math.ceil(big) : 0;
-  const bx0 = Math.max(0, wx0 - pad, Math.floor(Math.min(...corners.map((c) => c[0])) - big));
-  const by0 = Math.max(0, wy0 - pad, Math.floor(Math.min(...corners.map((c) => c[1])) - big));
-  const bx1 = Math.min(W, wx1 + pad, Math.ceil(Math.max(...corners.map((c) => c[0])) + big));
-  const by1 = Math.min(H, wy1 + pad, Math.ceil(Math.max(...corners.map((c) => c[1])) + big));
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const far = Infinity;
+  const past = (way: 'down' | 'up'): number => (rain && (turn || rain.dir === way) ? far : 0);
+  const aside = rain && turn ? far : 0;
+  const bx0 = Math.max(0, wx0 - pad, Math.floor(Math.min(...xs) - big - aside));
+  const by0 = Math.max(0, wy0 - pad, Math.floor(Math.min(...ys) - big - past('up')));
+  const bx1 = Math.min(W, wx1 + pad, Math.ceil(Math.max(...xs) + big + aside));
+  const by1 = Math.min(H, wy1 + pad, Math.ceil(Math.max(...ys) + big + past('down')));
   if (bx1 <= bx0 || by1 <= by0) return;
   const bw = bx1 - bx0;
   const lvl = new Uint8Array(bw * (by1 - by0));
@@ -435,8 +522,13 @@ function drawLayer(
       : pack(look.colour.ink);
   const CT = quantizeContrast(look.contrast);
 
-  /** Stamp one mark centred at output (Xc, Yc), oriented by the screen matrix `m`:
-   *  a disc / square of radius `rad` (screen units), or a hard square bit of half-side `rad`. */
+  /** Is a mark centred here outside the animation window? */
+  const outsideWindow = (Xc: number, Yc: number): boolean =>
+    win !== null && (Xc < wx0 || Yc < wy0 || Xc >= wx1 || Yc >= wy1);
+
+  /** Stamp one mark centred at output (Xc, Yc), oriented by the screen matrix `m`: a disc /
+   *  square of radius `rad` (screen units), or a hard square bit of half-side `rad` carrying
+   *  `ink` steps of its colour. */
   const stamp = (
     m: number[],
     Xc: number,
@@ -444,9 +536,26 @@ function drawLayer(
     rad: number,
     kind: 'circle' | 'square' | 'bit',
     c: number,
+    ink = L,
   ) => {
-    if (win && (Xc < wx0 || Yc < wy0 || Xc >= wx1 || Yc >= wy1)) return;
-    if (sink) return sink.mark(kind, m, Xc, Yc, rad, c);
+    if (sink) return sink.mark(kind, m, Xc, Yc, rad, c, ink);
+    if (kind === 'bit' && m[0] === 1 && m[3] === 1 && m[1] === 0 && m[2] === 0) {
+      // An upright bit (nearly all of them) is a plain block of pixels: the same pixels the
+      // test below finds, without testing each one.
+      let x0 = Math.floor(Xc - rad) - 1;
+      while (x0 + 0.5 - Xc < -rad) x0++;
+      let y0 = Math.floor(Yc - rad) - 1;
+      while (y0 + 0.5 - Yc < -rad) y0++;
+      for (let Y = Math.max(y0, by0); Y < by1 && Y + 0.5 - Yc < rad; Y++)
+        for (let X = Math.max(x0, bx0); X < bx1 && X + 0.5 - Xc < rad; X++) {
+          const i = (Y - by0) * bw + (X - bx0);
+          if (ink > lvl[i]) {
+            lvl[i] = ink;
+            col[i] = c;
+          }
+        }
+      return;
+    }
     const det = m[0] * m[3] - m[1] * m[2];
     const i00 = m[3] / det;
     const i01 = -m[1] / det;
@@ -462,7 +571,7 @@ function drawLayer(
         const a = i00 * dx + i01 * dy;
         const b = i10 * dx + i11 * dy;
         let level: number;
-        if (kind === 'bit') level = a >= -rad && a < rad && b >= -rad && b < rad ? L : 0;
+        if (kind === 'bit') level = a >= -rad && a < rad && b >= -rad && b < rad ? ink : 0;
         else if (kind === 'circle')
           level = roundCoverageLevel(Math.sqrt(a * a + b * b) * fr, rad * fr);
         else level = squareCoverageLevel(a * fr, b * fr, rad * fr);
@@ -480,7 +589,8 @@ function drawLayer(
         if (!inShape(ex + 0.5, ey + 0.5)) continue;
         const lum = treat(r.tones[ey * r.w + ex], look, CT, opacity);
         const [Xc, Yc] = toOutput(ex + 0.5, ey + 0.5);
-        if (look.style === 'dither') {
+        if (outsideWindow(Xc, Yc)) continue;
+        if (look.style !== 'halftone') {
           const idx = quantizeLum(lum, ex, ey, N, CONTRAST_ONE, ledPattern, false);
           if (idx > 0) stamp(m, Xc, Yc, Math.max(1, look.bitSize * k) / 2, 'bit', colourAt(idx));
         } else {
@@ -500,19 +610,26 @@ function drawLayer(
     const det = m[0] * m[3] - m[1] * m[2];
     const inv = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
     const dither = look.style === 'dither';
-    const cs = dither
-      ? Math.max(1, Math.round(look.bitSize * k))
-      : halftoneSpacing(look.density) * k;
+    const ascii = look.style === 'ascii';
+    const cs = ascii
+      ? ASCII_CELL_W * letterPx
+      : dither
+        ? Math.max(1, Math.round(look.bitSize * k))
+        : halftoneSpacing(look.density) * k;
+    const csY = ascii ? ASCII_CELL_H * letterPx : cs; // only a letter's cell is taller than wide
     // Screen-cell range covering the box.
     let a0 = Infinity;
     let a1 = -Infinity;
     let b0 = Infinity;
     let b1 = -Infinity;
+    // Rain needs the picture's own edge even where it is off the canvas.
+    const gy0 = rain ? Math.min(by0, ...ys) : by0;
+    const gy1 = rain ? Math.max(by1, ...ys) : by1;
     for (const [X, Y] of [
-      [bx0, by0],
-      [bx1, by0],
-      [bx0, by1],
-      [bx1, by1],
+      [bx0, gy0],
+      [bx1, gy0],
+      [bx0, gy1],
+      [bx1, gy1],
     ]) {
       const dx = X - gxp;
       const dy = Y - gyp;
@@ -525,6 +642,7 @@ function drawLayer(
     }
     const sat = satOf(r, crop);
     const half = (cs * f * per) / (2 * scale * sAvg); // one screen cell, in raster cells
+    const halfY = (csY * f * per) / (2 * scale * sAvg);
     const diff = dither && isDiffusion(look.pattern) ? look.pattern : null;
     if (diff) {
       // Error diffusion: sample every bit of the layer over its UNCLIPPED extent,
@@ -572,19 +690,90 @@ function drawLayer(
           const Xc = gxp + m[0] * ac + m[1] * bc;
           const Yc = gyp + m[2] * ac + m[3] * bc;
           if (Xc < bx0 - cs || Yc < by0 - cs || Xc > bx1 + cs || Yc > by1 + cs) continue;
+          if (outsideWindow(Xc, Yc)) continue;
           stamp(m, Xc, Yc, cs / 2, 'bit', colourAt(idx));
         }
       }
     } else {
-      for (let j = Math.floor(b0 / cs) - 1; j <= Math.floor(b1 / cs) + 1; j++) {
-        for (let i = Math.floor(a0 / cs) - 1; i <= Math.floor(a1 / cs) + 1; i++) {
+      // A glow needs the letters just past the drawn area too: their light reaches in.
+      const more = 1 + (glow > 0 ? GLOW_CELLS : 0);
+      const i0 = Math.floor(a0 / cs) - more;
+      const j0 = Math.floor(b0 / csY) - more;
+      const cols = Math.floor(a1 / cs) + more + 1 - i0;
+      const rows = Math.floor(b1 / csY) + more + 1 - j0;
+      const edge = csY * more;
+      const lit: (LitLetter | undefined)[] = glow > 0 ? new Array(cols * rows) : [];
+      const edges: (RainEdge | undefined)[] = rain ? new Array(cols) : [];
+      for (let j = j0; j < j0 + rows; j++) {
+        for (let i = i0; i < i0 + cols; i++) {
           const ac = (i + 0.5) * cs;
-          const bc = (j + 0.5) * cs;
+          const bc = (j + 0.5) * csY;
           const Xc = gxp + m[0] * ac + m[1] * bc;
           const Yc = gyp + m[2] * ac + m[3] * bc;
-          if (Xc < bx0 - cs || Yc < by0 - cs || Xc > bx1 + cs || Yc > by1 + cs) continue;
+          if (Xc < bx0 - edge || Yc < gy0 - edge || Xc > bx1 + edge || Yc > gy1 + edge) continue;
+          if (!rain && outsideWindow(Xc, Yc)) continue;
           const [ex, ey] = toRaster(Xc, Yc);
-          const s = sampleBox(r, sat, ex, ey, half);
+          const s = sampleBox(r, sat, ex, ey, half, halfY);
+          if (ascii) {
+            // A cell the picture only partly fills gets a lighter letter instead of none, so
+            // a thin brush stroke still shows in big letters.
+            if (s.cov <= 0) continue;
+            const tone = (treat(s.tone, look, CT, opacity) / LUMA_SCALE) * Math.min(1, 2 * s.cov);
+            const level = look.moves ? dropTone(look.moves, tone, i, j) : tone;
+            // One ink shades by how much ink the letter carries; a palette by its shades; the
+            // picture's own colours by both its brightness and its hue.
+            let weight = level;
+            const shine = (v: number): number =>
+              look.moves ? twinkleShade(look.moves, v, i, j) : v;
+            const shown = shine(level);
+            let ink = look.colour.mode === 'palette' ? L : Math.round(L * (0.2 + 0.8 * shown));
+            let c = colourAt(paletteIdx(shown, N));
+            if (look.colour.mode === 'picture' && r.rgb) {
+              const mean = sampleColour(r, r.rgb, crop, boxOf(ex, ey, half, halfY));
+              const own = mean && pictureInk(...mean);
+              if (own) {
+                const shade = Math.min(1, level * own.lift);
+                weight = (level + shade) / 2; // a deep colour is dark in grey, not faint
+                ink = pictureShade(shine(shade), letterNoise(i, j));
+                c = pack(own.ink);
+              }
+            }
+            const letter =
+              (look.moves && movedLetter(look.moves, weight, i, j)) ?? asciiLetter(weight, i, j);
+            if (!letter) continue;
+            if (rain && tone >= RAIN_EDGE_TONE) {
+              // The last letter in each column is where its rain comes from.
+              const at = rain.dir === 'down' ? (j + 1) * csY : j * csY;
+              const seen = edges[i - i0];
+              if (!seen || (rain.dir === 'down' ? at > seen.at : at < seen.at)) {
+                const own = c;
+                edges[i - i0] = {
+                  at,
+                  colour: (light) =>
+                    look.colour.mode === 'palette' ? colourAt(paletteIdx(light, N)) : own,
+                };
+              }
+            }
+            if (rain && outsideWindow(Xc, Yc)) continue;
+            if (glow > 0) {
+              // A palette's letters all carry full ink: they shine by their colour.
+              const own =
+                look.colour.mode === 'palette' ? Math.max(c >> 16, (c >> 8) & 255, c & 255) : 255;
+              lit[(j - j0) * cols + i - i0] = {
+                letter,
+                colour: c,
+                light: Math.round((own * ink) / L),
+              };
+            }
+            for (const [dx, dy] of letterDots(letter)) {
+              const a = i * cs + (dx + 0.5) * letterPx;
+              const b = j * csY + (dy + 0.5) * letterPx;
+              const X = gxp + m[0] * a + m[1] * b;
+              const Y = gyp + m[2] * a + m[3] * b;
+              stamp(m, X, Y, letterPx / 2, 'bit', c, ink);
+            }
+            continue;
+          }
           if (s.cov < 0.5) continue;
           const lum = treat(s.tone, look, CT, opacity);
           if (dither) {
@@ -606,6 +795,45 @@ function drawLayer(
           }
         }
       }
+      const loose: { dx: number; dy: number; colour: number; light: number }[] = [];
+      if (rain)
+        rainStreams(
+          look.moves!,
+          letterPx,
+          { x0: a0, x1: a1, y0: b0, y1: b1 },
+          (x) => edges[Math.floor(x / cs) - i0],
+          (a, b, size, c, step) => {
+            const X = gxp + m[0] * a + m[1] * b;
+            const Y = gyp + m[2] * a + m[3] * b;
+            if (outsideWindow(X, Y)) return;
+            const ink = look.colour.mode === 'palette' ? L : step;
+            stamp(m, X, Y, size / 2, 'bit', c, ink);
+            if (glow > 0)
+              loose.push({
+                dx: Math.floor(a / letterPx),
+                dy: Math.floor(b / letterPx),
+                colour: c,
+                light: Math.round((255 * step) / L),
+              });
+          },
+        );
+      if (glow > 0)
+        scatterGlow(
+          lit,
+          cols,
+          rows,
+          i0,
+          j0,
+          glow,
+          (dx, dy, c, ink) => {
+            const a = (dx + 0.5) * letterPx;
+            const b = (dy + 0.5) * letterPx;
+            const X = gxp + m[0] * a + m[1] * b;
+            const Y = gyp + m[2] * a + m[3] * b;
+            if (!outsideWindow(X, Y)) stamp(m, X, Y, letterPx / 2, 'bit', c, ink);
+          },
+          loose,
+        );
     }
   }
 
@@ -707,10 +935,10 @@ export function printScreenSvg(input: PrintScreenInput): string {
   if (background) out.push(`<rect width="${W}" height="${H}" fill="${hex(pack(background))}"/>`);
   const none = new Uint16Array(0);
   for (const layer of input.layers) {
-    const paths = new Map<number, string[]>();
+    const paths = new Map<string, string[]>(); // by fill
     const solid: string[] = [];
     drawLayer(layer, W, H, scale, background, light, none, none, none, new Uint8Array(0), {
-      mark: (kind, m, x, y, rad, colour) => {
+      mark: (kind, m, x, y, rad, colour, level) => {
         let d: string;
         if (kind === 'circle') {
           // An upright (or uniformly turned) dot: a circle of its on-screen radius.
@@ -721,8 +949,20 @@ export function printScreenSvg(input: PrintScreenInput): string {
             `${n2(x + m[0] * a + m[1] * b)} ${n2(y + m[2] * a + m[3] * b)}`;
           d = `M${pt(-rad, -rad)}L${pt(rad, -rad)}L${pt(rad, rad)}L${pt(-rad, rad)}z`;
         }
-        let list = paths.get(colour);
-        if (!list) paths.set(colour, (list = []));
+        // A lighter ink (an ASCII letter's shade): the colour it prints on this background,
+        // or see-through ink on a transparent canvas.
+        const mix = (shift: number, i: number): number => {
+          const under = background![i];
+          return Math.round(under + (((colour >> shift) & 255) - under) * (level / L));
+        };
+        const fill =
+          level >= L
+            ? `fill="${hex(colour)}"`
+            : background
+              ? `fill="${hex(pack([mix(16, 0), mix(8, 1), mix(0, 2)]))}"`
+              : `fill="${hex(colour)}" fill-opacity="${n2(level / L)}"`;
+        let list = paths.get(fill);
+        if (!list) paths.set(fill, (list = []));
         list.push(d);
       },
       solidRun: (x0, x1, y) => solid.push(`M${x0} ${y}h${x1 - x0}v1h${x0 - x1}z`),
@@ -733,8 +973,7 @@ export function printScreenSvg(input: PrintScreenInput): string {
       );
     if (paths.size) {
       out.push(`<g style="mix-blend-mode:${blend}">`);
-      for (const [colour, list] of paths)
-        out.push(`<path fill="${hex(colour)}" d="${list.join('')}"/>`);
+      for (const [fill, list] of paths) out.push(`<path ${fill} d="${list.join('')}"/>`);
       out.push('</g>');
     }
   }

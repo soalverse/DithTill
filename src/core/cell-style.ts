@@ -32,6 +32,11 @@ export const HALFTONE_DENSITY_MAX = 20;
  *  Normal detail). */
 export const BIT_SIZE_MIN = 2;
 export const BIT_SIZE_MAX = 40;
+/** An ASCII layer's Letter size: one letter DOT's side (px at the live render scale); a
+ *  letter's cell is 6 × 8 of them. The default puts 80 letters across a full canvas. */
+export const LETTER_SIZE_DEFAULT = 4;
+export const LETTER_SIZE_MIN = 2;
+export const LETTER_SIZE_MAX = 16;
 
 /** Density (1..MAX) → dot-lattice SPACING in output px: high density = tight spacing (many
  *  dots), low = wide spacing (few, scattered). The ONE shared mapping → live == export. */

@@ -10,3 +10,4 @@ tests/__snapshots__
 *.glsl
 original
 THIRD-PARTY-NOTICES.md
+.claude/skills/

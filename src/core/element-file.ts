@@ -298,6 +298,16 @@ export async function parseElementFile(text: string): Promise<BuiltElement<Compo
     }
   }
 
+  // v8: the picture's own colours are carried + sized three bytes per cell.
+  if (rec.rgbHash !== undefined) {
+    if (!isHex64(rec.rgbHash)) throw new Error('element file: blob hashes must be sha256 hex');
+    const rgb = byHash.get(rec.rgbHash);
+    if (!rgb) throw new Error('element file: record references a blob the file does not carry');
+    if (rgb.length !== rec.w * rec.h * 3) {
+      throw new Error('element file: colour plane does not match the grid dims');
+    }
+  }
+
   // Verify the record id — the exact minting rule from core/library (compositeId).
   const look = isNeutralLook(rec.look) ? undefined : rec.look;
   const expectedId = await compositeId(
@@ -306,6 +316,7 @@ export async function parseElementFile(text: string): Promise<BuiltElement<Compo
     rec.fineHash,
     rec.cell,
     rec.inkHash !== undefined && rec.inks ? { hash: rec.inkHash, inks: rec.inks } : undefined,
+    rec.rgbHash,
   );
   if (rec.id !== expectedId) {
     throw new Error('element file: record id does not match its content (corrupt file)');

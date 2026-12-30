@@ -15,6 +15,7 @@
 // stack; the picture is composed (source RGB × mask) before it is sampled, so a cutout
 // is still re-sampled from the source — never a warped dithered bitmap.
 // =============================================================================
+import { create } from 'zustand';
 import { useEffect } from 'react';
 import {
   useSceneStore,
@@ -24,6 +25,7 @@ import {
   type SceneNode,
 } from '../state/scene-store';
 import { useBurnStore } from '../state/burn-store';
+import { colourPlane } from '../core/picture-colour';
 import { gridToBase } from '../state/stage-store';
 import { quantizeContrast } from '../core/dither-constants';
 import { applyToneLut, isNeutralTone, toneLut } from '../core/tone';
@@ -242,6 +244,17 @@ export function endMatteStroke(node: SceneNode): void {
   useSceneStore.getState().setImageParams(node.id, { matte: key });
 }
 
+/** The photo whose background is being removed right now (null = none). */
+export const useRemoving = create<{ id: string | null }>(() => ({ id: null }));
+
+/** Take a photo's background away, or bring it back when it is already gone. */
+export async function toggleBackground(node: SceneNode): Promise<void> {
+  if (hasCutout(node)) return useSceneStore.getState().setImageParams(node.id, { matte: null });
+  if (useRemoving.getState().id) return;
+  useRemoving.setState({ id: node.id });
+  await removePhotoBackground(node.id).finally(() => useRemoving.setState({ id: null }));
+}
+
 /** Remove BG on a photo (offline matte) → its cutout mask, one undo step. */
 export async function removePhotoBackground(nodeId: string): Promise<void> {
   const node = useSceneStore.getState().nodes.find((n) => n.id === nodeId);
@@ -297,6 +310,7 @@ export function renderImageLayer(node: SceneNode): void {
     tones: base.tones,
     covered: base.covered,
     fine: base.fine,
+    rgb: colourPlane(g.rgba, g.LW * g.LH),
     per: g.LW / sceneDimsAt(aspect, scene.pixel).w,
   });
 }
@@ -349,6 +363,7 @@ export function modulatedPhotoRaster(node: SceneNode): CachedAsset | null {
     tones: base.tones,
     covered: base.covered,
     fine: base.fine,
+    rgb: colourPlane(rgba, g.LW * g.LH),
     per: g.LW / sceneDimsAt(aspect, scenePixel).w,
   };
 }

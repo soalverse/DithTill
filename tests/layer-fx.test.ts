@@ -40,6 +40,9 @@ describe('the effects', () => {
       'posterize',
       'outline',
       'trail',
+      'scramble',
+      'drop',
+      'rain',
     ]);
     // A Trail alone leaves the picture to the layer adapter (it needs the past).
     expect(applyLayerFx(ramp, { trail: { kind: 'echo', length: 1, fade: 60 } })).toBe(ramp);

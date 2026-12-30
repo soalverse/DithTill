@@ -85,7 +85,7 @@ const NEUTRAL: Theme = {
 
 /** The automatic theme's id: tints the UI from the canvas palette. */
 export const MATCH_CANVAS = 'canvas';
-export const THEME_DEFAULT = 'amber';
+export const THEME_DEFAULT = 'violet';
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
   Math.round(a[0] + (b[0] - a[0]) * t),
@@ -123,7 +123,7 @@ export function canvasTheme(palette: PaletteId): Theme {
 /** The theme for an id (the canvas one needs the current palette). */
 export function resolveTheme(id: string, palette: PaletteId): Theme {
   if (id === MATCH_CANVAS) return canvasTheme(palette);
-  return THEMES.find((t) => t.id === id) ?? (THEMES[0] as Theme);
+  return (THEMES.find((t) => t.id === id) ?? THEMES.find((t) => t.id === THEME_DEFAULT)) as Theme;
 }
 
 const rgb = (c: Rgb): string => `${c[0]}, ${c[1]}, ${c[2]}`;
@@ -191,7 +191,7 @@ export const CREDITS = {
   entries: [
     {
       name: 'U-2-Net, by Xuebin Qin et al.',
-      does: 'Finds the subject of your photo, so that Cut out knows what to keep, on your own machine.',
+      does: 'Finds the subject of your photo, so that Remove background knows what to keep, on your own machine.',
     },
     { name: 'ONNX Runtime', does: 'Runs U-2-Net, with no help from the internet.' },
     { name: 'FilmCraft', does: 'Makes the MP4s and reads your videos, in pure Rust.' },
@@ -311,6 +311,7 @@ export const HELP_TOPICS = [
     lines: [
       'ESC: HELP ON / OFF (CLOSES AN OPEN MENU FIRST)',
       'H: HIDE / SHOW THE UI',
+      '‹ › BESIDE A MENU: FOLD IT INTO A SLIM BAR',
       'S: SPLIT THE PICKED CLIP AT THE PLAYHEAD',
       'DELETE: DELETE THE PICKED CLIP',
       'ALT WHILE MOVING: PLACE FREELY',
@@ -321,11 +322,11 @@ export const HELP_TOPICS = [
 ] as const;
 
 /** The theme's accent for canvas-drawn overlays (Konva can't read CSS variables):
- *  read live from <html>, Amber before the shell has applied a theme. */
+ *  read live from <html>, Soalverse violet before the shell has applied a theme. */
 export function uiAccent(alpha = 1): string {
   const rgbStr =
     typeof document === 'undefined'
       ? ''
       : getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim();
-  return `rgba(${rgbStr || '255, 176, 0'}, ${alpha})`;
+  return `rgba(${rgbStr || '168, 128, 255'}, ${alpha})`;
 }

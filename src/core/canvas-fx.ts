@@ -9,12 +9,13 @@
 // rasters before the print screens, so every output (live, PNG / SVG, video, Library save)
 // draws the same thing.
 // =============================================================================
-import { applyLayerFx, FX_ORDER, type LayerFx } from './layer-fx';
+import { applyLayerFx, FX_ORDER, isLetterFx, type LayerFx } from './layer-fx';
 import type { CachedAsset } from './scene-resolver';
 import type { SceneNode } from '../state/scene-store';
 
-/** The effects the Whole canvas offers (every picture effect; Trail is a layer's own). */
-export const CANVAS_FX_KINDS = FX_ORDER.filter((k) => k !== 'trail');
+/** The effects the Whole canvas offers (every picture effect; Trail and the letter
+ *  animations are a layer's own). */
+export const CANVAS_FX_KINDS = FX_ORDER.filter((k) => k !== 'trail' && !isLetterFx(k));
 
 /** Does the canvas have an effect to apply? */
 export const hasCanvasFx = (fx: LayerFx | undefined | null): fx is LayerFx =>
@@ -32,6 +33,7 @@ export function layOnCanvas(
   const H = Math.max(1, Math.round(dims.h * per));
   const tones = new Uint8Array(W * H);
   const covered = new Uint8Array(W * H);
+  const rgb = r.rgb ? new Uint8Array(W * H * 3) : undefined;
   const p = n.placement;
   const crop = n.crop;
   const th = (-p.rotationDeg * Math.PI) / 180;
@@ -53,9 +55,10 @@ export function layOnCanvas(
       const i = y * W + x;
       tones[i] = r.tones[j];
       covered[i] = 1;
+      if (rgb) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = r.rgb![j * 3 + c];
     }
   }
-  return { w: W, h: H, tones, covered, ...(per !== 1 ? { per } : {}) };
+  return { w: W, h: H, tones, covered, ...(rgb ? { rgb } : {}), ...(per !== 1 ? { per } : {}) };
 }
 
 /** The frame's layers through the Whole canvas effects: each visible layer becomes its laid,
@@ -79,7 +82,14 @@ export function applyCanvasFx(
     const id = `${n.assetId}#canvas#${n.id}`;
     out.set(id, applyLayerFx(layOnCanvas(applyLayerFx(r, n.fx), n, dims), canvas));
     const moved: SceneNode = { ...n, assetId: id, placement: centre, crop: null };
-    if (n.fx?.trail) moved.fx = { trail: n.fx.trail };
+    const { trail, scramble, drop, rain } = n.fx ?? {};
+    if (trail || scramble || drop || rain)
+      moved.fx = {
+        ...(trail ? { trail } : {}),
+        ...(scramble ? { scramble } : {}),
+        ...(drop ? { drop } : {}),
+        ...(rain ? { rain } : {}),
+      };
     else delete moved.fx;
     return moved;
   });

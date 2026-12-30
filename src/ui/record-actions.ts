@@ -6,7 +6,7 @@
 // go through the ONE resolver (resolveSceneGrid) so they match the live preview.
 // =============================================================================
 import { useSceneStore, sceneDimsAt, type Look, type LookOverride } from '../state/scene-store';
-import { screenLookFromCellStyle } from '../core/print-screen';
+import { drawnStyle, screenLookFromCellStyle } from '../core/print-screen';
 import type { AssetRecord, ElementScreen } from '../core/library';
 import { useBurnStore } from '../state/burn-store';
 import { useLoopStore } from '../state/loop-store';
@@ -36,7 +36,7 @@ import { renderStillPng, renderStillSvg } from '../core/loop-render';
 import { applyCanvasFx } from '../core/canvas-fx';
 import { findRecord } from './session-assets';
 import { reframeCropCells } from './image-to-grid';
-import { isHalftoneStyle } from '../core/cell-style';
+import { LETTER_SIZE_DEFAULT, isHalftoneStyle } from '../core/cell-style';
 import { savePngToDisk, saveSvgToDisk } from '../platform/save-png';
 import { notifyBanner, notifyConfirm, folderName } from '../state/notify-store';
 
@@ -275,8 +275,9 @@ function sceneGridThumbnail(grid: SceneGrid, background?: SceneBackground): stri
       }
       continue;
     }
-    const pal = PALETTES[PALETTE_IDS[grid.pal[i]]];
-    const c = grid.idx[i] * 3;
+    // A canvas in its picture's colours shows them; the rest show their dither.
+    const pal = grid.rgb ?? PALETTES[PALETTE_IDS[grid.pal[i]]];
+    const c = grid.rgb ? i * 3 : grid.idx[i] * 3;
     d[o] = pal[c];
     d[o + 1] = pal[c + 1];
     d[o + 2] = pal[c + 2];
@@ -358,6 +359,9 @@ function elementScreen(l: Look): ElementScreen {
     angle: l.angle,
     dotsTurn: l.dotsTurn,
     bitSize: l.bitSize,
+    ...(l.style === 'ascii' ? { letterSize: l.letterSize ?? LETTER_SIZE_DEFAULT } : {}),
+    ...(l.style === 'ascii' && l.glow ? { glow: l.glow } : {}),
+    ...(l.style === 'ascii' && l.twinkle ? { twinkle: l.twinkle } : {}),
     colourMode: l.colourMode,
   };
 }
@@ -474,11 +478,13 @@ export async function saveSceneAsElement(projectName?: string): Promise<void> {
     // baked in as content, the background cells would grow dots of their own on reload, so
     // the canvas would not come back as saved. It re-applies when the element opens on an
     // empty canvas (the v4 look rule) — exactly as shown.
-    const bakeBg = !!bg && !isHalftoneStyle(bsSave.cellStyle);
-    const composite = sceneToneComposite(grid, bakeBg ? sceneBackgroundTone(bg!) : undefined);
+    // So does ASCII: a baked background would come back as rows of letters.
     const sceneStore = useSceneStore.getState();
     const scene = sceneStore.scene;
     const topVisible = [...sceneStore.nodes].sort((x, y) => y.z - x.z).find((n) => !n.hidden);
+    const letters = topVisible && drawnStyle(topVisible.kind, topVisible.look.style ?? scene.style);
+    const bakeBg = !!bg && !isHalftoneStyle(bsSave.cellStyle) && letters !== 'ascii';
+    const composite = sceneToneComposite(grid, bakeBg ? sceneBackgroundTone(bg!) : undefined);
     await useLibraryStore.getState().add({
       composite,
       png,

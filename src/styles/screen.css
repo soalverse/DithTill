@@ -1,17 +1,17 @@
-/* Theme tokens: page-wide defaults = Amber; ScreenShell writes the
-   chosen theme's values onto <html> (ui/shell-theme.ts themeVars). */
+/* Theme tokens: page-wide defaults = Soalverse violet; ScreenShell writes
+   the chosen theme's values onto <html> (ui/shell-theme.ts themeVars). */
 :root {
-  --phos-rgb: 255, 222, 176;
-  --glow-rgb: 255, 170, 40;
-  --accent-rgb: 255, 176, 0;
-  --phos: #ffdeb0;
-  --phos-dim: rgba(255, 222, 176, 0.62);
-  --phos-faint: rgba(255, 222, 176, 0.16);
-  --phos-glow: 0 0 6px rgba(255, 170, 40, 0.45);
-  --accent: #ffb000;
-  --accent-deep: #d68800;
-  --accent-ink: #1a1000;
-  --led-glow: rgba(255, 176, 0, 0.85);
+  --phos-rgb: 222, 210, 255;
+  --glow-rgb: 150, 110, 255;
+  --accent-rgb: 168, 128, 255;
+  --phos: #ded2ff;
+  --phos-dim: rgba(222, 210, 255, 0.62);
+  --phos-faint: rgba(222, 210, 255, 0.16);
+  --phos-glow: 0 0 6px rgba(150, 110, 255, 0.45);
+  --accent: #a880ff;
+  --accent-deep: #7c54e6;
+  --accent-ink: #12081f;
+  --led-glow: rgba(168, 128, 255, 0.85);
 }
 /* =============================================================================
    SCREEN shell — PROTOTYPE round 2 ("nothing but the screen — everything is ON the actual screen, like the help
@@ -88,17 +88,239 @@
   opacity: 0;
   pointer-events: none;
 }
-/* Auto-fade: a drag on the glass dims the panels; reaching for one brings it back. */
-.scr.is-dragging .scr-rail {
-  opacity: 0.1;
-}
-.scr.is-dragging .scr-rail:hover {
-  opacity: 1;
-}
-/* Hidden panels stay hidden while you paint (the drag dim must not bring them back). */
-.scr.is-ui-hidden.is-dragging .scr-rail,
-.scr.is-ui-hidden.is-dragging .scr-rail:hover {
+/* A slimmed panel: out of the way but still mounted (its bar shows instead). */
+.scr-rail.is-slim {
+  visibility: hidden;
   opacity: 0;
+}
+
+/* The slim bars (the everyday buttons, a picture with its word under it), and the arrows that
+   fold a full panel into one. */
+.scr-slim {
+  position: absolute;
+  top: 18px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 76px;
+  max-height: calc(100% - 36px);
+  padding: 8px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: 4px;
+  background: rgba(4, 8, 5, 0.95); /* small words over a busy picture */
+  color: var(--phos);
+  text-shadow: var(--phos-glow);
+  scrollbar-width: none;
+  transition: opacity 0.25s ease;
+}
+.scr.has-strip .scr-slim {
+  max-height: calc(100% - 36px - var(--strip-h));
+}
+.scr-slim > * {
+  flex-shrink: 0;
+}
+/* On a short window the layers give way, so the buttons under them stay in reach. */
+.scr-slim > .scr-slim-layers {
+  flex-shrink: 1;
+  min-height: 84px;
+}
+.scr-slim--l {
+  left: 10px;
+}
+.scr-slim--r {
+  right: 10px;
+}
+.scr-slim :is(.scr-slim-b, .scr-slim-half, .scr-slim-all, .scr-slim-layer) {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--phos);
+  text-shadow: var(--phos-glow);
+}
+.scr-slim-b {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 64px;
+  min-height: 44px;
+  padding: 4px 1px 3px;
+}
+.scr-slim-word {
+  max-width: 100%;
+  overflow: hidden;
+  font:
+    15px/0.95 'VT323',
+    monospace;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.scr-slim-plus {
+  height: 20px;
+  font:
+    30px/20px 'VT323',
+    monospace;
+}
+.scr-slim-pair,
+.scr-slim-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  width: 64px;
+}
+.scr-slim-size .scr-slim-word {
+  grid-column: 1 / -1;
+}
+.scr-slim .scr-slim-half {
+  height: 28px;
+  padding: 0;
+  border-color: var(--phos-faint);
+  font:
+    22px/1 'VT323',
+    monospace;
+}
+.scr-slim :is(.scr-slim-b, .scr-slim-half, .scr-slim-all, .scr-slim-layer):hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.scr-slim .scr-slim-b.is-on,
+.scr-slim .scr-slim-b.is-on:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+}
+.scr-slim :disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.scr-slim-sep {
+  width: 52px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--phos-faint);
+}
+
+/* The layers on the slim bar: a tiny picture of each, top one first. */
+.scr-slim-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 64px;
+  max-height: min(38vh, 380px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.scr-slim .scr-slim-all {
+  flex-shrink: 0;
+  padding: 3px 0;
+  font:
+    16px/1 'VT323',
+    monospace;
+}
+.scr-slim .scr-slim-layer {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 1px;
+  border-color: var(--phos-faint);
+  cursor: grab;
+  touch-action: none;
+}
+.scr-slim-layer .scr-slim-word {
+  white-space: nowrap;
+}
+.scr-slim :is(.scr-slim-all, .scr-slim-layer).is-sel {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: 0 0 8px -2px var(--led-glow);
+  color: var(--accent);
+}
+.scr-slim-layer.is-drag {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+.scr-slim .scr-slim-layer.is-drop {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.scr-slim-layer.is-hidden .scr-thumb {
+  opacity: 0.3;
+}
+.scr-thumb {
+  position: relative;
+  display: block;
+  width: 44px;
+  height: 30px;
+  pointer-events: none;
+}
+.scr-thumb canvas {
+  display: block;
+  width: 44px;
+  height: 30px;
+}
+.scr-thumb-sign {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+}
+
+.scr-fold {
+  position: absolute;
+  top: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: var(--panel-bg);
+  cursor: pointer;
+  font:
+    22px/1 'VT323',
+    monospace;
+  color: var(--phos-dim);
+  transition: opacity 0.25s ease;
+}
+.scr-fold:hover {
+  color: var(--accent);
+}
+.scr-fold--l {
+  left: 310px;
+  border-radius: 0 4px 4px 0;
+}
+.scr-fold--r {
+  right: 250px;
+  border-radius: 4px 0 0 4px;
+}
+.scr.is-ui-hidden :is(.scr-slim, .scr-fold) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A drag on the glass clears the panels off it (a plain click is over before they fade), and
+   they can't catch the brush. They come back a moment after it ends, or at once if reached for. */
+.scr.is-away :is(.scr-rail, .scr-slim, .scr-fold) {
+  opacity: 0;
+  transition-delay: 0.12s;
+}
+.scr.is-dragging :is(.scr-rail, .scr-slim, .scr-fold) {
+  pointer-events: none;
+}
+.scr.is-away:not(.is-dragging, .is-ui-hidden) :is(.scr-rail, .scr-slim, .scr-fold):hover {
+  opacity: 1;
+  transition-delay: 0s;
 }
 
 /* ----- brand + modes ----- */

@@ -33,7 +33,12 @@ import type { Swatch } from '../core/color';
 import type { FxKind, LayerFx } from '../core/layer-fx';
 import type { TimelineClip } from '../core/timeline-edit';
 import { HALFTONE_SIZE_DEFAULT } from '../core/cell-style';
-import { LAYER_LOOK_KEYS, LOOK_SCREEN_DEFAULT } from '../core/print-screen';
+import {
+  LAYER_LOOK_KEYS,
+  LOOK_SCREEN_DEFAULT,
+  type ColourMode,
+  type ScreenStyle,
+} from '../core/print-screen';
 export { LAYER_LOOK_KEYS };
 import type { ModMap, ModParam, Modulator } from '../core/modulators';
 
@@ -117,8 +122,8 @@ export interface Look {
   // ---- Print screens: each layer's own screen. Read by core/print-screen once
   // the render path moves to it (P3); until then the canvas still draws from the burn
   // store's scene-wide cell style + density.
-  /** Dither bits or a halftone dot screen. */
-  style: 'dither' | 'halftone';
+  /** Dither bits, a halftone dot screen or ASCII letters. */
+  style: ScreenStyle;
   /** The halftone dot shape. */
   shape: 'circle' | 'square';
   /** How close the halftone dots sit (the Density knob, now per layer). */
@@ -129,13 +134,19 @@ export interface Look {
   dotsTurn: boolean;
   /** A dither bit's side in px at the live render scale (replaces the canvas Pixel). */
   bitSize: number;
+  /** ASCII: one letter dot's side in px at the live render scale. Absent = the default. */
+  letterSize?: number;
+  /** ASCII: how much the letters glow, 0..100. Absent / 0 = none. */
+  glow?: number;
+  /** ASCII: how much each letter brightens and fades in its own time, 0..100. */
+  twinkle?: number;
   /** Grain Drift (J6): how fast the bits / dots slide over the still picture, in
    *  canvas squares per beat. Absent / 0 = still. */
   drift?: number;
   /** Which way the grain drifts, degrees (0 = right, 90 = up). Absent = 0. */
   driftDir?: number;
-  /** One ink (the dot colour) or dither between the palette's shades. */
-  colourMode: 'ink' | 'palette';
+  /** One ink (the dot colour), the palette's shades, or (ASCII) the picture's own colours. */
+  colourMode: ColourMode;
 }
 export type LookOverride = Partial<Look>;
 
@@ -343,6 +354,9 @@ export interface SceneNode {
   /** This frame's grain Drift offset (J6), canvas squares — set by evaluateScene on the
    *  evaluated copy only, never stored. */
   grain?: { x: number; y: number };
+  /** This frame's place in the loop for the letter animations (Scramble, Drop) — set by
+   *  evaluateScene on the frame's copy, never stored. */
+  lettersAt?: { turns: number; beats: number };
 }
 
 /** A freshly-dropped node: a Library element placed at a scene-cell centre. */
@@ -472,6 +486,14 @@ interface SceneState {
 
   /** Commit a node's transform (one undo entry per gesture — call on drag/transform end). */
   setPlacement: (id: string, placement: Placement) => void;
+  /** Whole canvas + Move: put every layer (dx, dy) canvas squares from where it was in
+   *  `from`, together. A photo's picture moves inside its frame, as dragging it alone does. */
+  shiftAll: (
+    from: readonly SceneNode[],
+    dx: number,
+    dy: number,
+    dims: { w: number; h: number },
+  ) => void;
   setCrop: (id: string, crop: CropRect | null) => void;
   /** Set / clear a layer's animation window, in canvas squares. One undo step. */
   setWindow: (id: string, window: CropRect | null) => void;
@@ -822,6 +844,33 @@ export const useSceneStore = create<SceneState>()(
           };
         }),
       clearSelection: () => set({ selected: [] }),
+
+      shiftAll: (from, dx, dy, dims) =>
+        set((s) => {
+          const was = new Map(from.map((n) => [n.id, n]));
+          const off = (v: number) => Math.min(2, Math.max(-2, v));
+          return {
+            nodes: s.nodes.map((n) => {
+              const o = was.get(n.id);
+              if (!o) return n;
+              const window = o.window ? { window: shiftRect(o.window, dx, dy) } : {};
+              if (o.image) {
+                // A flipped photo's picture is mirrored, so its offset runs the other way.
+                const fx = o.placement.scaleX < 0 ? -1 : 1;
+                const fy = o.placement.scaleY < 0 ? -1 : 1;
+                const image = {
+                  ...o.image,
+                  offsetX: off(o.image.offsetX + (dx / dims.w) * fx),
+                  offsetY: off(o.image.offsetY + (dy / dims.h) * fy),
+                };
+                return { ...n, image, ...window };
+              }
+              const placement = { ...o.placement, x: o.placement.x + dx, y: o.placement.y + dy };
+              return { ...n, placement, ...window };
+            }),
+            rev: s.rev + 1,
+          };
+        }),
 
       setPlacement: (id, placement) =>
         set((s) => ({
@@ -1211,7 +1260,7 @@ export const useSceneStore = create<SceneState>()(
 // remaining readers (Library save, SVG export, the Animate list) in step until P5.
 function mirrorCanvasLook(look: Look): void {
   const cellStyle =
-    look.style === 'dither' ? 'square' : look.shape === 'square' ? 'block' : 'round';
+    look.style !== 'halftone' ? 'square' : look.shape === 'square' ? 'block' : 'round';
   const b = useBurnStore.getState();
   if (b.cellStyle !== cellStyle || b.dotDensity !== look.density)
     useBurnStore.setState({ cellStyle, dotDensity: look.density });

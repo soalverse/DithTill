@@ -26,7 +26,13 @@ import {
   HALFTONE_SIZE_MAX,
   HALFTONE_DENSITY_MIN,
   HALFTONE_DENSITY_MAX,
+  LETTER_SIZE_DEFAULT,
+  LETTER_SIZE_MAX,
+  LETTER_SIZE_MIN,
 } from '../core/cell-style';
+import { drawnStyle, type ColourMode, type ScreenStyle } from '../core/print-screen';
+import { drawnColour } from '../core/picture-colour';
+import { hasOwnColours } from './scene-assets';
 import { Slider } from './Slider';
 import { ModSlider } from './ModSlider';
 import { Dropdown } from './Dropdown';
@@ -38,7 +44,9 @@ import {
   shapeLabel,
   CELL_MODES,
   SHAPE_STYLES,
+  TEXT_CELL_MODES,
 } from './deck-labels';
+import { glowLabel, letterSizeLabel } from './moves';
 import { RecordExportMenu } from './RecordExportMenu';
 import { DeckSlot } from './screen/DeckSlot';
 import { regridPaintForDetail } from './paint-node';
@@ -84,7 +92,23 @@ export function CanvasControls() {
   const look = picked ? { ...scene, ...picked.look } : scene;
   const lookNode = picked?.id ?? '';
   const setLookOf = (patch: LookOverride) => (picked ? st.setLook(patch) : st.setSceneLook(patch));
-  const halftone = look.style === 'halftone';
+  const style = drawnStyle(picked?.kind, look.style);
+  const halftone = style === 'halftone';
+  const ascii = style === 'ascii';
+  // Picture (the photo's or video's own colours) is there for letters that have some; with
+  // Whole canvas picked it is what new photos and videos start with.
+  const ownColours = !picked || hasOwnColours(picked.assetId);
+  const mode = drawnColour(style, look.colourMode);
+  const colourMode = mode === 'picture' && !ownColours ? 'ink' : mode;
+  const colourModes: ColourMode[] =
+    ascii && ownColours ? ['picture', 'ink', 'palette'] : ['ink', 'palette'];
+  // Turning a photo or video into letters starts it in its own colours.
+  const setStyle = (m: ScreenStyle) =>
+    setLookOf(
+      m === 'ascii' && !ascii && ownColours && look.colourMode === 'ink'
+        ? { style: m, colourMode: 'picture' }
+        : { style: m },
+    );
   const canvasMods = useSceneStore((s) => s.canvasMods);
   const hasDriftMod = !!(picked ? picked.mods?.drift : canvasMods.drift);
   const [more, setMore] = useState(false);
@@ -236,10 +260,10 @@ export function CanvasControls() {
           />
           <Dropdown
             label="Style"
-            title="Dither = classic 1-bit pixels · Halftone = clean tonal dots"
-            options={CELL_MODES}
-            value={halftone ? 'halftone' : 'dither'}
-            onChange={(m) => setLookOf({ style: m })}
+            title="Dither = classic 1-bit pixels · Halftone = clean tonal dots · ASCII = letters"
+            options={picked?.kind === 'text' ? TEXT_CELL_MODES : CELL_MODES}
+            value={style}
+            onChange={setStyle}
             format={cellModeLabel}
           />
           {halftone ? (
@@ -251,7 +275,7 @@ export function CanvasControls() {
               onChange={(v) => setLookOf({ shape: v === 'block' ? 'square' : 'circle' })}
               format={shapeLabel}
             />
-          ) : (
+          ) : ascii ? null : (
             <Dropdown
               label="Pattern"
               title="Patterns repeat a fixed grid and stay calm when things move · Diffusion spreads each bit's error for a photo-like grain that shimmers when the picture moves"
@@ -323,6 +347,45 @@ export function CanvasControls() {
               </div>
             )}
           </>
+        ) : ascii ? (
+          <>
+            <ModSlider
+              node={lookNode}
+              param="letterSize"
+              label="Letter size"
+              title="How big the letters are: smaller letters show more of the picture"
+              value={look.letterSize ?? LETTER_SIZE_DEFAULT}
+              min={LETTER_SIZE_MIN}
+              max={LETTER_SIZE_MAX}
+              step={1}
+              onChange={(v) => setLookOf({ letterSize: v })}
+              format={letterSizeLabel}
+            />
+            <ModSlider
+              node={lookNode}
+              param="glow"
+              label="Glow"
+              title="Light around the bright letters, made of tiny dots (0 = off)"
+              value={look.glow ?? 0}
+              min={0}
+              max={100}
+              step={1}
+              onChange={(v) => setLookOf({ glow: v })}
+              format={glowLabel}
+            />
+            <ModSlider
+              node={lookNode}
+              param="twinkle"
+              label="Twinkle"
+              title="Each letter brightens and fades in its own time while it plays (0 = off)"
+              value={look.twinkle ?? 0}
+              min={0}
+              max={100}
+              step={1}
+              onChange={(v) => setLookOf({ twinkle: v })}
+              format={glowLabel}
+            />
+          </>
         ) : (
           <ModSlider
             node={lookNode}
@@ -342,7 +405,7 @@ export function CanvasControls() {
           node={lookNode}
           param="drift"
           label="Drift"
-          title="Slide the dots over the still picture, in canvas squares per beat (0 = still)"
+          title={`Slide the ${ascii ? 'letters' : 'dots'} over the still picture, in canvas squares per beat (0 = still)`}
           value={look.drift ?? 0}
           min={0}
           max={DRIFT_MAX}
@@ -353,7 +416,7 @@ export function CanvasControls() {
         {(!!look.drift || hasDriftMod) && (
           <Slider
             label="Direction"
-            title="Which way the dots drift: 0° right, 90° up, 180° left, 270° down"
+            title={`Which way the ${ascii ? 'letters' : 'dots'} drift: 0° right, 90° up, 180° left, 270° down`}
             value={look.driftDir ?? 0}
             min={0}
             max={359}
@@ -366,26 +429,30 @@ export function CanvasControls() {
         <div className="deck-switch">
           <span className="deck-switch-label">Colour</span>
           <div className="deck-seg" role="radiogroup" aria-label="Colour">
-            {(['ink', 'palette'] as const).map((c) => (
+            {colourModes.map((c) => (
               <button
                 type="button"
                 key={c}
                 role="radio"
-                aria-checked={look.colourMode === c}
-                className={look.colourMode === c ? 'is-on' : undefined}
+                aria-checked={colourMode === c}
+                className={colourMode === c ? 'is-on' : undefined}
                 title={
-                  c === 'ink'
-                    ? 'One ink: the layer is one colour'
-                    : "Palette: dither between the palette's shades"
+                  c === 'picture'
+                    ? 'Picture: the letters take the photo’s or video’s own colours'
+                    : c === 'ink'
+                      ? 'One ink: the layer is one colour'
+                      : ascii
+                        ? "Palette: each letter takes one of the palette's shades"
+                        : "Palette: dither between the palette's shades"
                 }
                 onClick={() => setLookOf({ colourMode: c })}
               >
-                {c === 'ink' ? 'One ink' : 'Palette'}
+                {c === 'picture' ? 'Picture' : c === 'ink' ? 'One ink' : 'Palette'}
               </button>
             ))}
           </div>
         </div>
-        {look.colourMode === 'ink' && (
+        {(colourMode === 'ink' || (!picked && colourMode === 'picture')) && (
           <BgSwatches
             label="Dot"
             name="Canvas dot colour"
@@ -419,14 +486,16 @@ export function CanvasControls() {
             )}
             <div
               className="deck-switch"
-              title="On: the dots turn and grow with the layer when it spins or grows · Off: they stay upright at their size"
+              title={`On: the ${ascii ? 'letters' : 'dots'} turn and grow with the layer when it spins or grows · Off: they stay upright at their size`}
             >
-              <span className="deck-switch-label">Dots turn + grow</span>
+              <span className="deck-switch-label">
+                {ascii ? 'Letters turn + grow' : 'Dots turn + grow'}
+              </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={look.dotsTurn}
-                aria-label="Dots turn and grow with the layer"
+                aria-label={`${ascii ? 'Letters' : 'Dots'} turn and grow with the layer`}
                 className={`rocker${look.dotsTurn ? ' is-on' : ''}`}
                 onClick={() => setLookOf({ dotsTurn: !look.dotsTurn })}
               >

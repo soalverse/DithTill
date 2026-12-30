@@ -5,10 +5,12 @@ import { Slider } from './Slider';
 import { ModSlider } from './ModSlider';
 import { MovesList } from './MovesList';
 import { duplicateSelection } from './paint-node';
-import { hasCutout, removePhotoBackground } from './image-layers';
+import { hasCutout, toggleBackground, useRemoving } from './image-layers';
 import { layerKind, layerNames } from './layer-names';
 import { notifyBanner } from '../state/notify-store';
 import { Dropdown } from './Dropdown';
+import { drawnColour } from '../core/picture-colour';
+import { hasOwnColours } from './scene-assets';
 import { BgSwatches } from './BgSwatches';
 import type { Swatch } from '../core/color';
 import { paletteLength, type PaletteId } from '../core/dither-constants';
@@ -94,16 +96,18 @@ export function LayerPanel() {
   const layerLoops = useLoopStore((s) => s.layerLoops);
   const fps = useLoopStore((s) => s.meta.fps);
   const [armDelete, setArmDelete] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const removing = useRemoving((s) => s.id !== null);
   const [photoMore, setPhotoMore] = useState(false);
   const scenePalette = useSceneStore((s) => s.scene.palette);
   const canvasDot = useSceneStore((s) => s.dotInk);
   const timer = useRef(0);
 
   const node = selected.length === 1 ? nodes.find((n) => n.id === selected[0]) : undefined;
-  // The layer's own look: its palette, and whether it prints in one ink.
+  // The layer's own look: its palette, and whether it prints in one ink (a
+  // layer set to its picture's colours does when it has none, or isn't in letters).
   const palette = node?.look.palette ?? scenePalette;
-  const oneInk = (node?.look.colourMode ?? 'ink') === 'ink';
+  const mode = drawnColour(node?.look.style ?? 'dither', node?.look.colourMode ?? 'ink');
+  const oneInk = mode === 'ink' || (mode === 'picture' && !!node && !hasOwnColours(node.assetId));
   if (!node)
     // Whole canvas: its moves move everything together. Shown even with
     // no layers — the canvas's own moves outlive them.
@@ -196,21 +200,17 @@ export function LayerPanel() {
           </div>
           <div
             className="deck-switch"
-            title="Cut out: remove the background offline and keep the subject (then Erase / Restore to tidy it). Off brings the whole photo back."
+            title="Removes the photo’s background and keeps the subject, on your own machine (then Erase / Restore to tidy it). Off brings the background back."
           >
-            <span className="deck-switch-label">{removing ? 'Cutting…' : 'Cut out'}</span>
+            <span className="deck-switch-label">{removing ? 'Working…' : 'Remove background'}</span>
             <button
               type="button"
               role="switch"
               aria-checked={hasCutout(node)}
-              aria-label="Cut out the background"
+              aria-label="Remove the background"
               disabled={locked || removing}
               className={`rocker${hasCutout(node) ? ' is-on' : ''}`}
-              onClick={() => {
-                if (hasCutout(node)) return setIp({ matte: null });
-                setRemoving(true);
-                void removePhotoBackground(node.id).finally(() => setRemoving(false));
-              }}
+              onClick={() => void toggleBackground(node)}
             >
               <span className="rocker-knob" />
             </button>
@@ -264,7 +264,7 @@ export function LayerPanel() {
               <button
                 type="button"
                 className="deck-load"
-                title="Reset this photo's dials and framing (keeps its cutout)"
+                title="Reset this photo's dials and framing (its background stays removed)"
                 onClick={() => setIp({ ...IMAGE_PARAMS_DEFAULT, matte: ip.matte })}
               >
                 Reset photo

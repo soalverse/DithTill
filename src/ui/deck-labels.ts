@@ -1,5 +1,6 @@
 import type { PaletteId, PatternId } from '../core/dither-constants';
 import type { CellStyle } from '../core/cell-style';
+import type { ScreenStyle } from '../core/print-screen';
 
 /** Shared display label for a Pattern option (used by every deck).
  *  Bayer sizes read as n×n; the Group G screens and the diffusion recipes read by name. */
@@ -24,12 +25,13 @@ export const matrixLabel = (m: PatternId): string => {
 export const paletteLabel = (p: PaletteId): string =>
   p === 'two' ? 'Mono' : p.charAt(0).toUpperCase() + p.slice(1);
 
-/** The Cell menu's two MODES (shared by Burn + Record): 'dither' = the classic 1-bit
- *  pixel dither (cellStyle 'square'); 'halftone' = the tonal dots (cellStyle 'round'|'block'),
- *  which then pick a Shape. */
-export type CellMode = 'dither' | 'halftone';
-export const CELL_MODES: CellMode[] = ['dither', 'halftone'];
-export const cellModeLabel = (m: CellMode): string => (m === 'dither' ? 'Dither' : 'Halftone');
+/** The Style menu: 'dither' = the classic 1-bit pixel dither; 'halftone' = the tonal dots,
+ *  which then pick a Shape; 'ascii' = letters. Text layers leave ASCII out (their letters
+ *  are already dots). */
+export const CELL_MODES: ScreenStyle[] = ['dither', 'halftone', 'ascii'];
+export const TEXT_CELL_MODES: ScreenStyle[] = ['dither', 'halftone'];
+export const cellModeLabel = (m: ScreenStyle): string =>
+  m === 'dither' ? 'Dither' : m === 'halftone' ? 'Halftone' : 'ASCII';
 /** Halftone dot SHAPE: Circle ('round') or Square ('block'). */
 export const SHAPE_STYLES: CellStyle[] = ['round', 'block'];
 export const shapeLabel = (s: CellStyle): string => (s === 'block' ? 'Square' : 'Circle');

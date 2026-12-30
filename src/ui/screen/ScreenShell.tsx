@@ -20,6 +20,8 @@ import {
 } from '../shell-theme';
 import { useSceneStore } from '../../state/scene-store';
 import { DeckSlotTarget } from './deck-slot-context';
+import { SlimLeft, SlimRight } from './SlimBars';
+import { NONE, loadMenus, menuShown, saveMenus, setMenu, type Side } from './menus';
 import { Timeline } from '../Timeline';
 import { useLoopStore } from '../../state/loop-store';
 import { renameProject, useProjects } from '../projects';
@@ -31,7 +33,8 @@ import '../../styles/screen.css';
  * CRT: nothing but a black screen. The artwork is letterboxed at its aspect in the
  * full window, and the controls are ON-GLASS panels at the left (modes + params) and
  * right (actions + system) edges in the ? help aesthetic — phosphor type that glows.
- * Hide UI (button or H) clears the glass; the panels auto-fade while you drag on it.
+ * Hide UI (button or H) clears the glass. Each panel also slims to a bar of its main tools
+ * (its arrow, or by itself while something plays), and both clear off while you drag on it.
  * Power stays — an on-screen glowing button with the CRT on/off flash.
  *
  * No AUTO-FIT scale: laid out at 1:1, so type stays crisp. The render is
@@ -115,6 +118,30 @@ export function ScreenShell({ screen, deck }: { screen: ReactNode; deck: ReactNo
   const [offAt, setOffAt] = useState<{ left: number; top: number } | null>(null);
   const [uiHidden, setUiHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Stays on a moment after a drag, so the menus don't flash back between brush strokes.
+  const [away, setAway] = useState(false);
+  const [menus, setMenus] = useState(() => ({ open: loadMenus(), peek: NONE }));
+  const running = useLoopStore((s) => s.transport !== 'stopped');
+  // Playback over: what was opened just for it goes back to the usual choice.
+  const [wasRunning, setWasRunning] = useState(running);
+  if (wasRunning !== running) {
+    setWasRunning(running);
+    setMenus((m) => ({ ...m, peek: NONE }));
+  }
+  // The Library needs its menus; only the canvas has slim bars.
+  const shown = (side: Side) =>
+    mode !== 'canvas' || menuShown(side, menus.open, menus.peek, running);
+  const showMenu = (side: Side, show: boolean) => setMenus((m) => setMenu(side, show, m, running));
+  useEffect(() => saveMenus(menus.open), [menus.open]);
+  // Save on the slim bar: once the full menu is there, its Project list opens.
+  const [askProject, setAskProject] = useState(0);
+  const railRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!askProject) return;
+    const b = railRef.current?.querySelector<HTMLButtonElement>('.deck-export');
+    b?.scrollIntoView({ block: 'nearest' });
+    b?.click();
+  }, [askProject]);
   const [layersOpen, setLayersOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpTopic, setHelpTopic] = useState<string | null>(null);
@@ -173,7 +200,13 @@ export function ScreenShell({ screen, deck }: { screen: ReactNode; deck: ReactNo
     };
   }, [sysOpen]);
 
-  // Auto-fade: any drag that starts on the glass dims the rails until release.
+  useEffect(() => {
+    if (dragging || !away) return;
+    const t = window.setTimeout(() => setAway(false), 500);
+    return () => window.clearTimeout(t);
+  }, [dragging, away]);
+
+  // Any drag that starts on the glass clears the menus off it until release.
   useEffect(() => {
     if (!dragging) return;
     const end = () => setDragging(false);
@@ -225,11 +258,17 @@ export function ScreenShell({ screen, deck }: { screen: ReactNode; deck: ReactNo
   const vars: CSSVars = { '--ar': String(ar) };
   const cls = `scr${power ? ' is-on' : ''}${crtEffects ? ' is-fx' : ''}${
     uiHidden ? ' is-ui-hidden' : ''
-  }${dragging ? ' is-dragging' : ''}${strip ? ' has-strip' : ''}`;
+  }${dragging ? ' is-dragging' : ''}${away ? ' is-away' : ''}${strip ? ' has-strip' : ''}`;
 
   return (
     <div className={cls} style={vars}>
-      <aside className="scr-rail scr-rail--l" aria-label="Modes and controls">
+      {!shown('l') && <SlimLeft onOpen={() => showMenu('l', true)} />}
+      {/* A slimmed menu stays mounted (only hidden), so nothing in it loses its place. */}
+      <aside
+        className={`scr-rail scr-rail--l${shown('l') ? '' : ' is-slim'}`}
+        aria-label="Modes and controls"
+        inert={!shown('l')}
+      >
         <div className="scr-brand">
           <span className="scr-wordmark">
             Dith<b>till</b>
@@ -260,6 +299,7 @@ export function ScreenShell({ screen, deck }: { screen: ReactNode; deck: ReactNo
         className="scr-stage"
         onPointerDown={(e) => {
           setDragging(true);
+          setAway(true);
           // A press on the black around the picture = Whole canvas.
           if (e.target === e.currentTarget && mode === 'canvas')
             useSceneStore.getState().clearSelection();
@@ -280,7 +320,41 @@ export function ScreenShell({ screen, deck }: { screen: ReactNode; deck: ReactNo
         </footer>
       )}
 
-      <aside className="scr-rail scr-rail--r" aria-label="Actions">
+      {mode === 'canvas' &&
+        (['l', 'r'] as const).map(
+          (side) =>
+            shown(side) && (
+              <button
+                type="button"
+                key={side}
+                className={`scr-fold scr-fold--${side}`}
+                title="Slim this menu down"
+                aria-label={side === 'l' ? 'Slim the left menu' : 'Slim the right menu'}
+                onClick={() => showMenu(side, false)}
+              >
+                {side === 'l' ? '‹' : '›'}
+              </button>
+            ),
+        )}
+      {!shown('r') && (
+        <SlimRight
+          onOpen={() => showMenu('r', true)}
+          onSettings={() => {
+            showMenu('r', true);
+            setSysOpen(true);
+          }}
+          onProject={() => {
+            showMenu('r', true);
+            setAskProject((n) => n + 1);
+          }}
+        />
+      )}
+      <aside
+        className={`scr-rail scr-rail--r${shown('r') ? '' : ' is-slim'}`}
+        aria-label="Actions"
+        ref={railRef}
+        inert={!shown('r')}
+      >
         {mode === 'canvas' &&
           (layersOpen ? (
             <section className="scr-layers">

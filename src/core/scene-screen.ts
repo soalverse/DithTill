@@ -9,7 +9,8 @@
 import { resolveInk, type Swatch } from './color';
 import { bitDepthForCount } from './dither-constants';
 import { PackedIndexBuffer } from './packed-index-buffer';
-import type { PrintFrame, ScreenLayer, ScreenLook } from './print-screen';
+import { drawnColour } from './picture-colour';
+import { drawnStyle, type PrintFrame, type ScreenLayer, type ScreenLook } from './print-screen';
 import { applyLayerFx } from './layer-fx';
 import { smearRaster, trailSamples, type TrailSource } from './layer-trail';
 import type { CachedAsset, SceneRaster } from './scene-resolver';
@@ -18,17 +19,20 @@ import type { Look, SceneNode } from '../state/scene-store';
 /** A layer's effective look → its print-screen look. The ink is the layer's own dot
  *  colour, else the canvas's, else the palette's brightest shade (dots-on-dark). */
 export function screenLookOf(look: Look, canvasInk: Swatch): ScreenLook {
+  const mode = drawnColour(look.style, look.colourMode);
   return {
     style: look.style,
     colour:
-      look.colourMode === 'palette'
+      mode === 'palette'
         ? { mode: 'palette', palette: look.palette }
         : {
-            mode: 'ink',
+            mode,
             ink: resolveInk(look.dotInk !== undefined ? look.dotInk : canvasInk, look.palette),
           },
     pattern: look.matrix,
     bitSize: look.bitSize,
+    letterSize: look.letterSize,
+    glow: look.glow,
     shape: look.shape,
     dotSize: look.dotSize,
     density: look.density,
@@ -53,20 +57,36 @@ export function sceneScreenLayers(
   trail?: TrailSource,
 ): ScreenLayer[] {
   const out: ScreenLayer[] = [];
-  const layer = (n: SceneNode, raster: CachedAsset, opacity: number, solid: boolean) =>
+  const layer = (n: SceneNode, raster: CachedAsset, opacity: number, solid: boolean) => {
+    const own = { ...scene, ...n.look };
+    const look = screenLookOf(own, canvasInk);
+    const twinkle = own.twinkle ?? 0;
     out.push({
       raster,
       placement: n.placement,
       crop: n.crop,
       look: {
-        ...screenLookOf({ ...scene, ...n.look }, canvasInk),
+        ...look,
+        style: drawnStyle(n.kind, look.style),
         ...(n.grain ? { grain: n.grain } : {}),
+        ...(look.style === 'ascii' && (n.fx?.scramble || n.fx?.drop || n.fx?.rain || twinkle)
+          ? {
+              moves: {
+                ...(n.lettersAt ?? { turns: 0, beats: 1 }),
+                scramble: n.fx?.scramble,
+                drop: n.fx?.drop,
+                rain: n.fx?.rain,
+                twinkle,
+              },
+            }
+          : {}),
       },
       opacity,
       ...(solid ? { solid: true } : {}),
       ...(n.kind === 'text' ? { led: true } : {}),
       ...(n.window ? { window: n.window } : {}),
     });
+  };
   for (const n of [...nodes].sort((a, b) => a.z - b.z)) {
     if (n.hidden) continue;
     const base = assets.get(n.assetId);

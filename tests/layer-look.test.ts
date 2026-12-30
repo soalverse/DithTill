@@ -58,13 +58,13 @@ describe('moves on a layer of its own look', () => {
   });
 
   it('the sliders that can move follow the layer’s own style', () => {
-    expect(movableParams(layer('h', { style: 'halftone' }), true).slice(0, 2)).toEqual([
+    expect(movableParams(layer('h', { style: 'halftone' }), 'halftone').slice(0, 2)).toEqual([
       'dotSize',
       'density',
     ]);
-    expect(movableParams(layer('d', { style: 'dither' }), false)[0]).toBe('bitSize');
+    expect(movableParams(layer('d', { style: 'dither' }), 'dither')[0]).toBe('bitSize');
     // Every look can drift its grain (J6).
-    expect(movableParams(undefined, false)).toEqual(['bitSize', 'drift']);
+    expect(movableParams(undefined, 'dither')).toEqual(['bitSize', 'drift']);
   });
 });
 

@@ -9,6 +9,9 @@ import { useState } from 'react';
 import { useSceneStore, type SceneNode } from '../state/scene-store';
 import { useLoopStore } from '../state/loop-store';
 import { ModSlider } from './ModSlider';
+import { Slider } from './Slider';
+import { drawnStyle } from '../core/print-screen';
+import { FALL_DIRS, type FallDir } from '../core/letter-moves';
 import { CANVAS_FX_KINDS } from '../core/canvas-fx';
 import { isVideoAsset } from './video-assets';
 import {
@@ -25,6 +28,8 @@ import {
   FX_DEFAULT,
   FX_LABEL,
   FX_ORDER,
+  FX_RANGE,
+  isLetterFx,
   MIRROR_LABEL,
   MIRROR_MODES,
   TRAIL_KINDS,
@@ -34,6 +39,10 @@ import {
 } from '../core/layer-fx';
 
 const NO_CANVAS = { dotSize: 0, density: 0, bitSize: 0 };
+
+const FALL_LABEL: Record<FallDir, string> = { down: 'Down', up: 'Up' };
+const scrambleSpeed = (v: number): string => `${+v.toFixed(1)}/beat`;
+const dropSpeed = (v: number): string => `${Math.round(v)}/beat`;
 
 /** A short summary of an effect's settings for its row. */
 function fxSummary(kind: FxKind, fx: LayerFx): string {
@@ -52,6 +61,11 @@ function fxSummary(kind: FxKind, fx: LayerFx): string {
       return `${Math.round(fx.outline!.strength)}%`;
     case 'trail':
       return `${TRAIL_LABEL[fx.trail!.kind]} · ${beatsLabel(fx.trail!.length)}`;
+    case 'scramble':
+      return `${Math.round(fx.scramble!.amount)}% · ${scrambleSpeed(fx.scramble!.speed)}`;
+    case 'drop':
+    case 'rain':
+      return `${FALL_LABEL[fx[kind]!.dir]} · ${dropSpeed(fx[kind]!.speed)}`;
   }
 }
 
@@ -75,7 +89,10 @@ export function EffectsList({ node }: { node: SceneNode | undefined }) {
   const fx = (node ? node.fx : canvasFx) ?? {};
   const offered = node ? FX_ORDER : CANVAS_FX_KINDS;
   const kinds = offered.filter((k) => fx[k] !== undefined);
-  const free = offered.filter((k) => fx[k] === undefined);
+  // The letter animations are for layers drawn in letters.
+  const sceneStyle = useSceneStore((s) => s.scene.style);
+  const letters = node && drawnStyle(node.kind, node.look.style ?? sceneStyle) === 'ascii';
+  const free = offered.filter((k) => fx[k] === undefined && (letters || !isLetterFx(k)));
   const id = node?.id ?? '';
   const setFx = useSceneStore.getState().setFx;
   const recording = useLoopStore((s) => s.transport === 'recording');
@@ -150,6 +167,30 @@ export function EffectsList({ node }: { node: SceneNode | undefined }) {
                     ))}
                   </div>
                 )}
+                {(k === 'drop' || k === 'rain') && (
+                  <div
+                    className="deck-seg"
+                    role="radiogroup"
+                    aria-label={`${FX_LABEL[k]} direction`}
+                  >
+                    {FALL_DIRS.map((d) => (
+                      <button
+                        type="button"
+                        key={d}
+                        role="radio"
+                        aria-checked={fx[k]!.dir === d}
+                        className={fx[k]!.dir === d ? 'is-on' : undefined}
+                        title={d === 'down' ? 'The letters fall' : 'The letters rise'}
+                        onClick={() => setFx(id, k, { ...fx[k]!, dir: d })}
+                      >
+                        {FALL_LABEL[d]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {isLetterFx(k) && !letters && (
+                  <span className="deck-ctl-label layer-hint">Shows when Style is ASCII.</span>
+                )}
                 {FX_PARAMS[k].map((p) => {
                   const info = paramInfo(p, node);
                   const r = MOD_RANGE[p];
@@ -168,6 +209,30 @@ export function EffectsList({ node }: { node: SceneNode | undefined }) {
                     />
                   );
                 })}
+                {k === 'scramble' && (
+                  <Slider
+                    label="Speed"
+                    title="How often each letter changes"
+                    value={fx.scramble!.speed}
+                    min={FX_RANGE.scrambleSpeed.min}
+                    max={FX_RANGE.scrambleSpeed.max}
+                    step={0.5}
+                    onChange={(v) => setFx(id, 'scramble', { ...fx.scramble!, speed: v })}
+                    format={scrambleSpeed}
+                  />
+                )}
+                {(k === 'drop' || k === 'rain') && (
+                  <Slider
+                    label="Speed"
+                    title="How many rows the letters fall in a beat"
+                    value={fx[k]!.speed}
+                    min={FX_RANGE.dropSpeed.min}
+                    max={FX_RANGE.dropSpeed.max}
+                    step={1}
+                    onChange={(v) => setFx(id, k, { ...fx[k]!, speed: v })}
+                    format={dropSpeed}
+                  />
+                )}
               </div>
             )}
           </div>

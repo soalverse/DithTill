@@ -9,8 +9,8 @@
   var DIM = 0.42;
   var CLOSED_TIP = 'Left click flashes · Right-hold stays · ? brings the card back';
 
-  var INK = [255, 222, 176];
-  var ACCENT = [255, 176, 0];
+  var INK = [222, 210, 255];
+  var ACCENT = [168, 128, 255];
   var MAC_HOW = 'macOS: open System Settings, go to Privacy and Security, choose Open Anyway';
   var ROWS = [
     {
@@ -261,7 +261,7 @@
   $('help').addEventListener('click', function () {
     var open = !state.card;
     setCard(open);
-    notice(open ? '' : MS_ICON, 4200);
+    notice(open ? '' : CLOSED_TIP, 4200);
   });
   $('power').addEventListener('click', function () {
     var on = !state.power;

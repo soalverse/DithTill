@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSceneStore } from '../state/scene-store';
 import { useLoopStore } from '../state/loop-store';
 import { clearTrack } from './audio-engine';
 import { layerKind, layerNames } from './layer-names';
 import { notifyBanner } from '../state/notify-store';
+import { useLayerDrag } from './layer-drag';
 import { LayerMenu, type LayerMenuAt } from './LayerMenu';
 import { MoveMark } from './MovesList';
 import { createPaintLayer, createRecordingLayer } from './paint-node';
@@ -20,8 +21,9 @@ import { asOneStep } from './history';
 /**
  * The Layers "+": every way to add something to the canvas in one
  * short menu — a blank drawing, a photo or video, a visualizer (the gallery), a song.
+ * `slim` = the slim bar's: a labelled button, its menu opening beside the bar.
  */
-function AddLayerMenu() {
+export function AddLayerMenu({ slim = false }: { slim?: boolean }) {
   // The open menu's anchor (the + button) and position — captured on click, never read
   // from a ref during render.
   const [at, setAt] = useState<{ el: HTMLElement; left: number; top: number } | null>(null);
@@ -52,7 +54,7 @@ function AddLayerMenu() {
     <>
       <button
         type="button"
-        className={`crt-layers-add${at || gallery ? ' is-on' : ''}`}
+        className={`${slim ? 'scr-slim-b' : 'crt-layers-add'}${at || gallery ? ' is-on' : ''}`}
         aria-haspopup="menu"
         aria-expanded={!!at}
         aria-label="Add a layer"
@@ -62,10 +64,15 @@ function AddLayerMenu() {
           setGallery(null);
           if (at) return setAt(null);
           const r = e.currentTarget.getBoundingClientRect();
-          setAt({ el: e.currentTarget, left: Math.max(8, r.right - 180), top: r.bottom + 4 });
+          setAt(
+            slim
+              ? { el: e.currentTarget, left: Math.max(8, r.left - 172), top: r.top }
+              : { el: e.currentTarget, left: Math.max(8, r.right - 180), top: r.bottom + 4 },
+          );
         }}
       >
-        +
+        {slim ? <span className="scr-slim-plus">+</span> : '+'}
+        {slim && <span className="scr-slim-word">Add</span>}
       </button>
       {at && (
         <div
@@ -256,48 +263,12 @@ export function LayersDoor({ onClose }: { onClose: () => void }) {
 
   const names = layerNames(nodes);
 
-  // DRAG to reorder: press a row and move past a few px → it follows the
-  // pointer; release over another row's slot to move it there (ONE undo step). A press
-  // without movement is a plain select. Pointer events (not HTML5 drag) so it works the
-  // same in the desktop webview, where file-drop handling can swallow native drags.
-  const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
   const [menu, setMenu] = useState<LayerMenuAt | null>(null);
-  const press = useRef<{ id: string; y: number; moved: boolean } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  /** The stack slot (0 = top) under a client Y — the row whose midpoint is below it. */
-  const slotAt = (clientY: number): number => {
-    const rows = listRef.current?.querySelectorAll<HTMLElement>('[data-slot]') ?? [];
-    for (const r of rows) {
-      const b = r.getBoundingClientRect();
-      if (clientY < b.top + b.height / 2) return Number(r.dataset.slot);
-    }
-    return stack.length - 1;
-  };
-  const onRowDown = (e: ReactPointerEvent<HTMLButtonElement>, id: string) => {
-    if (locked || e.button !== 0) return;
-    press.current = { id, y: e.clientY, moved: false };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const onRowMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const p = press.current;
-    if (!p) return;
-    if (!p.moved && Math.abs(e.clientY - p.y) < 5) return;
-    p.moved = true;
-    setDrag({ id: p.id, over: slotAt(e.clientY) });
-  };
-  const onRowUp = (id: string) => {
-    const p = press.current;
-    press.current = null;
-    if (p?.moved && drag) {
-      // Stack slot (top-first) → bottom-up z index.
-      useSceneStore.getState().moveLayer(drag.id, stack.length - 1 - drag.over);
-      setDrag(null);
-      return;
-    }
-    setDrag(null);
+  const { drag, row } = useLayerDrag(listRef, stack.length, locked, (id) => {
     setTrackSelected(false);
     useSceneStore.getState().setSelection([id]);
-  };
+  });
 
   const canvasMods = useSceneStore((s) => s.canvasMods);
   const canvasReacts = useLoopStore((s) => s.reactions.some((r) => r.nodeId === ''));
@@ -438,13 +409,7 @@ export function LayersDoor({ onClose }: { onClose: () => void }) {
                     ? 'Stop the loop to arrange layers'
                     : 'Select · drag up or down to reorder · right-click for Hide / Duplicate / Delete'
                 }
-                onPointerDown={(e) => onRowDown(e, n.id)}
-                onPointerMove={onRowMove}
-                onPointerUp={() => onRowUp(n.id)}
-                onPointerCancel={() => {
-                  press.current = null;
-                  setDrag(null);
-                }}
+                {...row(n.id)}
               >
                 <span className="crt-layer-name">
                   {n.kind === 'recording' && '● '}

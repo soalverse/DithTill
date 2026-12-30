@@ -15,6 +15,7 @@ import type { Composite } from './composite';
 import type { LayerLoop, TimedEvent } from './loop-events';
 import type { TimelineClip } from './timeline-edit';
 import type { SceneNode } from '../state/scene-store';
+import type { ColourMode, ScreenStyle } from './print-screen';
 import type { Swatch } from './color';
 import {
   CELL_STYLE_DEFAULT,
@@ -42,8 +43,10 @@ import {
  *  halftone dot-colour slots of a canvas whose layers overrode their dot colour, so it
  *  reopens with the same dots. Additive — absent = every cell takes the canvas colour. */
 /** v7: the look may carry the element's own print `screen`. Additive — older
- *  records have none and drop in with the canvas look. */
-export const SCHEMA_VERSION = 7;
+ *  records have none and drop in with the canvas look.
+ *  v8: composite records gain an optional `rgbHash`, the picture's own colours, when a layer
+ *  was drawn in them. Additive — absent = the element has no colours of its own. */
+export const SCHEMA_VERSION = 8;
 
 /**
  * The scene-wide look a Library element was SHOWN with at save (v4). Persists the
@@ -77,13 +80,19 @@ export interface CompositeLook {
 
 /** The print-screen part of an element's look. */
 export interface ElementScreen {
-  style: 'dither' | 'halftone';
+  style: ScreenStyle;
   shape: 'circle' | 'square';
   density: number;
   angle: number;
   dotsTurn: boolean;
   bitSize: number;
-  colourMode: 'ink' | 'palette';
+  /** ASCII only: the Letter size. */
+  letterSize?: number;
+  /** ASCII only: the Glow, when it has one. */
+  glow?: number;
+  /** ASCII only: the Twinkle, when it has one. */
+  twinkle?: number;
+  colourMode: ColourMode;
 }
 
 /** Burn's default cellSize. `currentBurnLook` OMITS the look's `cellSize` at this value so a
@@ -140,7 +149,10 @@ export function serializeLook(look: CompositeLook): string {
   const sc = look.screen;
   if (sc)
     parts.push(
-      `sc:${sc.style}.${sc.shape}.${sc.density}.${sc.angle}.${sc.dotsTurn ? 1 : 0}.${sc.bitSize}.${sc.colourMode}`,
+      `sc:${sc.style}.${sc.shape}.${sc.density}.${sc.angle}.${sc.dotsTurn ? 1 : 0}.${sc.bitSize}.${sc.colourMode}` +
+        (sc.letterSize !== undefined ? `.${sc.letterSize}` : '') +
+        (sc.glow ? `.g${sc.glow}` : '') +
+        (sc.twinkle ? `.t${sc.twinkle}` : ''),
     );
   return parts.join(':');
 }
@@ -177,6 +189,8 @@ export interface CompositeAssetRecord {
    *  (slot 0 = inherit the canvas dot colour). Both absent = no per-layer dot colours. */
   inkHash?: string;
   inks?: Swatch[];
+  /** v8: blob ref of the picture's own colours (3 bytes per cell). */
+  rgbHash?: string;
   /** The scene-wide look this element was shown with at save (v4). Absent / neutral =
    *  today's behaviour exactly. Rehydrated on drop: per-element dotSize/dotGrow always;
    *  the scene-wide knobs only when dropping into an EMPTY scene (record-actions). */
@@ -419,10 +433,13 @@ export async function compositeId(
   cell: number | undefined,
   /** v6: the dot-ink plane hash + its slot Swatches (absent = no per-layer dot colours). */
   ink?: { hash: string; inks: Swatch[] },
+  /** v8: the colour plane's hash (absent = none). */
+  rgbHash?: string,
 ): Promise<string> {
   const neutral = isNeutralLook(look);
-  if (neutral && fineHash === undefined && cell === undefined && !ink) return pngHash;
-  if (fineHash === undefined && cell === undefined && !ink) {
+  const plain = fineHash === undefined && cell === undefined && !ink && rgbHash === undefined;
+  if (neutral && plain) return pngHash;
+  if (plain) {
     return sha256Hex(new TextEncoder().encode(`composite:${pngHash}:look:${serializeLook(look!)}`));
   }
   const parts = [`composite:${pngHash}`];
@@ -430,6 +447,7 @@ export async function compositeId(
   if (fineHash !== undefined) parts.push(`fine:${fineHash}`);
   if (cell !== undefined) parts.push(`cell:${cell}`);
   if (ink) parts.push(`ink:${ink.hash}:${JSON.stringify(ink.inks)}`);
+  if (rgbHash !== undefined) parts.push(`rgb:${rgbHash}`);
   return sha256Hex(new TextEncoder().encode(parts.join(':')));
 }
 export interface BuiltElement<R extends AssetRecord = AssetRecord> {
@@ -521,16 +539,17 @@ export async function buildVideoElement(
 export async function buildElement(input: BuildInput): Promise<BuiltElement<CompositeAssetRecord>> {
   const { composite, png } = input;
   const hasInk = !!composite.ink && !!composite.inks;
-  const [tonesHash, coveredHash, pngHash, fineHash, inkHash] = await Promise.all([
+  const [tonesHash, coveredHash, pngHash, fineHash, inkHash, rgbHash] = await Promise.all([
     sha256Hex(composite.tones),
     sha256Hex(composite.covered),
     sha256Hex(png),
     composite.fine ? sha256Hex(composite.fine) : Promise.resolve(undefined),
     hasInk ? sha256Hex(composite.ink!) : Promise.resolve(undefined),
+    composite.rgb ? sha256Hex(composite.rgb) : Promise.resolve(undefined),
   ]);
   const look = isNeutralLook(input.look) ? undefined : input.look;
   const inkRef = inkHash !== undefined ? { hash: inkHash, inks: composite.inks! } : undefined;
-  const id = await compositeId(pngHash, look, fineHash, input.cell, inkRef);
+  const id = await compositeId(pngHash, look, fineHash, input.cell, inkRef, rgbHash);
   const record: CompositeAssetRecord = {
     id,
     schemaVersion: SCHEMA_VERSION,
@@ -547,6 +566,7 @@ export async function buildElement(input: BuildInput): Promise<BuiltElement<Comp
     ...(fineHash !== undefined ? { fineHash } : {}),
     ...(input.cell !== undefined ? { cell: input.cell } : {}),
     ...(inkRef ? { inkHash: inkRef.hash, inks: inkRef.inks } : {}),
+    ...(rgbHash !== undefined ? { rgbHash } : {}),
     ...(look ? { look } : {}),
     thumbnail: input.thumbnail,
     createdAt: input.createdAt,
@@ -560,6 +580,7 @@ export async function buildElement(input: BuildInput): Promise<BuiltElement<Comp
   if (fineHash !== undefined && composite.fine)
     blobs.push({ hash: fineHash, bytes: composite.fine });
   if (inkHash !== undefined && composite.ink) blobs.push({ hash: inkHash, bytes: composite.ink });
+  if (rgbHash !== undefined && composite.rgb) blobs.push({ hash: rgbHash, bytes: composite.rgb });
   return { record, blobs };
 }
 
@@ -570,6 +591,7 @@ export function referencedHashes(rec: AssetRecord): string[] {
   const hashes = [rec.tonesHash, rec.coveredHash, rec.pngHash];
   if (rec.fineHash) hashes.push(rec.fineHash);
   if (rec.inkHash) hashes.push(rec.inkHash);
+  if (rec.rgbHash) hashes.push(rec.rgbHash);
   return hashes;
 }
 

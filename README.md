@@ -52,7 +52,7 @@ npm run tauri:build  # your own installers
 npm run verify       # typecheck, lint, format, test and build
 ```
 
-The Cut out button runs a 170 MB model that is too large to live in git. `npm run fetch-bg-model` downloads it once, and building the installers does that by itself.
+The Remove background switch runs a 170 MB model that is too large to live in git. `npm run fetch-bg-model` downloads it once, and building the installers does that by itself.
 
 ## Using it
 
@@ -60,13 +60,13 @@ Press **Esc** at any time for Help, which is short on purpose.
 
 ### The Canvas
 
-Drop a photo or a video on the window, or use **Layers +** to add a drawing, a visualizer, text or a song, and each one becomes a layer, already in 1-bit. Pick a layer and the left side of the window is its **Look**, Dither or Halftone, its pattern, its dot size, its colour. Draw straight onto the canvas with the brush, and use **Move** when you would rather push the layer around.
+Drop a photo or a video on the window, or press **Add** for a drawing, a visualizer, text or a song, and each one becomes a layer, already in 1-bit. Pick a layer and open **Look** on the left for its style, Dither, Halftone or ASCII, its pattern, its dot size, its colour. Draw straight onto the canvas with the brush, and use **Move** when you would rather push the layer around.
 
-Open **Animate** to make the layer move, with looping motions like Spin and Bounce, any slider on the beat or with the sound, and effects like Mirror, Kaleidoscope and Trail. Add a song, let **Detect** find its tempo, and the timeline lays everything out in bars, so you can drag, split and fade each layer's bar like a clip.
+Open **Edit** on the right, then **Animate**, to make the layer move, with looping motions like Spin and Bounce, any slider on the beat or with the sound, and effects like Mirror, Kaleidoscope and Trail. Add a song, let **Detect** find its tempo, and the timeline lays everything out in bars, so you can drag, split and fade each layer's bar like a clip.
 
 Press **Rec** and draw while it plays. Holding the right button leaves a stroke that stays, a click of the left button leaves a flash, and what you drew becomes a recording, its own red layer, with its own loop.
 
-Your work saves itself as you go. **Project** is where you export, start something new, or back a project up as a single `.dithtill` file.
+Your work saves itself as you go. **Save** is where you export, start something new, or back a project up as a single `.dithtill` file.
 
 ### The Library
 

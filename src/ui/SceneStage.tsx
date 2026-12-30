@@ -841,7 +841,41 @@ export function SceneStage() {
   // cover the whole canvas, so the top one is always under the pointer. With one layer
   // selected, a press anywhere on the canvas drags THAT layer (handed over once the
   // pointer actually moves); a click without moving still selects what's under it.
-  const pendingRef = useRef<{ id: string; x: number; y: number; selId: string } | null>(null);
+  // With Whole canvas picked (no layer selected), the same press drags EVERY layer together.
+  const pendingRef = useRef<{
+    id: string | null;
+    x: number;
+    y: number;
+    selId: string | null;
+  } | null>(null);
+  /** Drag every layer from here until release: one undo step, whole canvas squares (Alt = free). */
+  const dragWhole = (x0: number, y0: number) => {
+    if (cellPx === 0) return;
+    const from = useSceneStore.getState().nodes;
+    const history = useSceneStore.temporal.getState();
+    let at = { dx: 0, dy: 0 };
+    history.pause();
+    const move = (e: MouseEvent) => {
+      const snap = (v: number) => (e.altKey ? v : Math.round(v));
+      const dx = snap((e.clientX - x0) / cellPx);
+      const dy = snap((e.clientY - y0) / cellPx);
+      if (dx === at.dx && dy === at.dy) return;
+      at = { dx, dy };
+      useSceneStore.getState().shiftAll(from, dx, dy, dims);
+    };
+    const end = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', end);
+      window.removeEventListener('blur', end);
+      const st = useSceneStore.getState();
+      st.shiftAll(from, 0, 0, dims); // back to the start, still paused…
+      history.resume();
+      if (at.dx || at.dy) st.shiftAll(from, at.dx, at.dy, dims); // …then ONE recorded step
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+    window.addEventListener('blur', end);
+  };
   const onStagePointerMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     const p = pendingRef.current;
     if (!p) return;
@@ -851,12 +885,13 @@ export function SceneStage() {
     }
     if (Math.hypot(e.evt.clientX - p.x, e.evt.clientY - p.y) < 4) return;
     pendingRef.current = null;
-    nodeRefs.current.get(p.selId)?.startDrag();
+    if (p.selId === null) dragWhole(p.x, p.y);
+    else nodeRefs.current.get(p.selId)?.startDrag();
   };
   const onStagePointerUp = () => {
     const p = pendingRef.current;
     pendingRef.current = null;
-    if (p) selectNode(p.id, false); // a plain click: select the layer under the pointer
+    if (p?.id) selectNode(p.id, false); // a plain click: select the layer under the pointer
   };
 
   const selectNode = (id: string, additive: boolean) => {
@@ -1230,6 +1265,10 @@ export function SceneStage() {
     };
   }, [finishPaint]);
 
+  // Whole canvas + Move while stopped: a drag moves every layer. (While recording, a drag is
+  // a performance on the one layer under the pointer.)
+  const wholeDrag = tool === 'arrange' && selected.length === 0 && transport === 'stopped';
+
   const paintFrozen =
     tool === 'paint' &&
     selected.length > 0 &&
@@ -1263,7 +1302,10 @@ export function SceneStage() {
           // stays view-only. Paint mode bypasses Konva entirely.
           listening={tool !== 'paint' && transport !== 'playing'}
           onMouseDown={(e) => {
-            if (e.target === e.target.getStage()) useSceneStore.getState().clearSelection();
+            if (e.target !== e.target.getStage()) return;
+            if (wholeDrag)
+              pendingRef.current = { id: null, x: e.evt.clientX, y: e.evt.clientY, selId: null };
+            useSceneStore.getState().clearSelection();
           }}
           onMouseMove={onStagePointerMove}
           onMouseUp={onStagePointerUp}
@@ -1298,7 +1340,12 @@ export function SceneStage() {
                   fill="rgba(0,0,0,0)"
                   listening={!n.hidden} // a hidden layer can't be grabbed on the canvas
                   // With ONE layer selected only it drags (others hand the press to it).
-                  draggable={n.id !== activeCrop && (selected.length !== 1 || selected[0] === n.id)}
+                  // With Whole canvas picked none drags alone: they all go together.
+                  draggable={
+                    !wholeDrag &&
+                    n.id !== activeCrop &&
+                    (selected.length !== 1 || selected[0] === n.id)
+                  }
                   dragBoundFunc={(pos) => {
                     if (n.kind === 'image' || altRef.current || cellPx === 0) return pos;
                     return {
@@ -1311,6 +1358,10 @@ export function SceneStage() {
                     const ev = e.evt;
                     if (selected.includes(n.id)) return;
                     const additive = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+                    if (wholeDrag && !additive) {
+                      pendingRef.current = { id: n.id, x: ev.clientX, y: ev.clientY, selId: null };
+                      return;
+                    }
                     if (selected.length === 1 && !additive && nodeRefs.current.has(selected[0])) {
                       pendingRef.current = {
                         id: n.id,

@@ -368,7 +368,7 @@ describe('video tone rasters track the scene resolution', () => {
   it('the export decoder consumes the per-video rasterLong (stays ui-free for the determinism lint)', () => {
     const code = src('platform/loop-export.ts');
     expect(code).toMatch(/videoRasterDims\(rec\.w,\s*rec\.h,\s*rasterLong\)/);
-    expect(code).toMatch(/VideoTickSource\(v\.rec,\s*v\.bytes,\s*v\.rasterLong(,\s*v\.clips)?\)/);
+    expect(code).toMatch(/VideoTickSource\(v\.rec,\s*v\.bytes,\s*v\.rasterLong(,\s*v\.\w+)*\)/);
     expect(code).not.toMatch(/from\s+'\.\.\/ui\//); // never imports ui (deterministic module)
   });
 

@@ -1,5 +1,5 @@
 // Readable layer names for the one canvas: "Photo 1", "Drawing 2", … —
-// numbered per kind, bottom-up, so a name stays put while layers above it change.
+// numbered per kind in the order they were made, so reordering the stack never renames one.
 import type { SceneNode } from '../state/scene-store';
 import { isVideoAsset } from './video-assets';
 
@@ -32,11 +32,14 @@ const KIND_LABEL: Record<LayerKind, string> = {
   recording: 'Recording',
 };
 
+/** When a layer was made, from its id (`node-7`). */
+const madeAt = (n: SceneNode): number => Number(n.id.slice(n.id.lastIndexOf('-') + 1)) || 0;
+
 /** id → display name for every layer. */
 export function layerNames(nodes: SceneNode[]): Map<string, string> {
   const count = new Map<LayerKind, number>();
   const names = new Map<string, string>();
-  for (const n of [...nodes].sort((a, b) => a.z - b.z)) {
+  for (const n of [...nodes].sort((a, b) => madeAt(a) - madeAt(b) || a.z - b.z)) {
     const k = layerKind(n);
     const c = (count.get(k) ?? 0) + 1;
     count.set(k, c);
