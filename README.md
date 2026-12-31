@@ -26,19 +26,19 @@ DithTill is open source under Apache-2.0, so take it apart, change it, and go bu
     <th>ASCII</th>
   </tr>
   <tr>
-    <td><img src="examples/halftone-showcase/animations/moon-dither.gif" width="270" alt="A cratered moon turning, in dither bits"></td>
-    <td><img src="examples/halftone-showcase/animations/lighthouse-sweep.gif" width="270" alt="A lighthouse sweeping its beam over the sea, in halftone dots"></td>
-    <td><img src="examples/halftone-showcase/animations/face-ascii.gif" width="270" alt="A sleeping golden face raining code, in letters"></td>
+    <td><img src="examples/halftone-showcase/animations/moon-dither.gif" width="236" alt="A cratered moon turning, in dither bits"></td>
+    <td><img src="examples/halftone-showcase/animations/lighthouse-sweep.gif" width="236" alt="A lighthouse sweeping its beam over the sea, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/animations/face-ascii.gif" width="236" alt="A sleeping golden face raining code, in letters"></td>
   </tr>
   <tr>
-    <td><img src="examples/halftone-showcase/renders/the-wave-dither.png" width="270" alt="A wave, in violet dither bits"></td>
-    <td><img src="examples/halftone-showcase/renders/the-wave.png" width="270" alt="The same wave, in halftone dots"></td>
-    <td><img src="examples/halftone-showcase/renders/the-wave-ascii.png" width="270" alt="The same wave, in letters"></td>
+    <td><img src="examples/halftone-showcase/renders/the-wave-dither.png" width="236" alt="A wave, in violet dither bits"></td>
+    <td><img src="examples/halftone-showcase/renders/the-wave.png" width="236" alt="The same wave, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/renders/the-wave-ascii.png" width="236" alt="The same wave, in letters"></td>
   </tr>
   <tr>
-    <td><img src="examples/halftone-showcase/renders/dune-drift-dither.png" width="270" alt="Dunes, in sepia dither bits"></td>
-    <td><img src="examples/halftone-showcase/renders/dune-drift.png" width="270" alt="Dunes, in halftone dots"></td>
-    <td><img src="examples/halftone-showcase/renders/sunset-ascii.png" width="270" alt="A sunset between two mountains, in coloured letters"></td>
+    <td><img src="examples/halftone-showcase/renders/dune-drift-dither.png" width="236" alt="Dunes, in sepia dither bits"></td>
+    <td><img src="examples/halftone-showcase/renders/dune-drift.png" width="236" alt="Dunes, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/renders/sunset-ascii.png" width="236" alt="A sunset between two mountains, in coloured letters"></td>
   </tr>
 </table>
 
