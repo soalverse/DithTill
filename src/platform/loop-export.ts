@@ -39,7 +39,7 @@ import { gridToBase } from '../state/stage-store';
 import type { CachedAsset } from '../core/scene-resolver';
 import type { VideoAssetRecord } from '../core/library';
 import { getCodec, type Codec, type CodecEncoder, type CodecVideo } from './codec';
-import { codecFrame } from './codec-wasm';
+import { codecFrame, onBlack } from './codec-wasm';
 import { saveBytesToDisk } from './save-png';
 
 function isTauri(): boolean {
@@ -79,6 +79,8 @@ export interface LoopExportInput {
   /** F5: the container the on-glass panel chose. Omitted → MP4. A GIF is at most
    *  GIF_MAX_SECONDS long; longer is MP4 only. */
   format?: LoopExportFormat;
+  /** GIF: leave empty canvas see-through. Absent = black, as the app and the MP4 show it. */
+  seeThrough?: boolean;
   /** The song frame the export starts at — the MARKED PART's start; its length
    *  is `render.totalFrames`. Absent = 0 (the whole video from the top). */
   startFrame?: number;
@@ -360,7 +362,8 @@ export async function exportLoop(
     for (let f = 0; f < walk; f++) {
       if (cb.signal?.aborted) throw new Error('cancelled');
       for (const src of sources.values()) await src.prepare(start + f);
-      const frame = codecFrame(renderLoopFrameRaster(render, start + f));
+      const drawn = codecFrame(renderLoopFrameRaster(render, start + f));
+      const frame = format === 'gif' && !input.seeThrough ? onBlack(drawn) : drawn;
       enc ??= await codec.createEncoder({
         container: format,
         width: frame.width,

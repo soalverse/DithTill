@@ -1,6 +1,6 @@
 [package]
 name = "dithtill"
-version = "0.2.0"
+version = "0.2.1"
 description = "Turn your photos, videos, drawings and songs into 1-bit dithered and halftone art that moves to the music, free and open source, so go build something strange."
 authors = ["Soalverse"]
 license = "Apache-2.0"

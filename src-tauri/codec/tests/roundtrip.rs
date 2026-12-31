@@ -206,6 +206,38 @@ fn gif_keeps_exact_palette_colours_and_loops() {
 }
 
 #[test]
+fn gif_keeps_faint_ink_as_dark_as_the_video_shows_it() {
+    let pal = [200u8, 100, 50, 200, 100, 50, 200, 100, 50, 0, 0, 0];
+    let mut enc = Encoder::new(EncodeOptions {
+        container: Container::Gif,
+        width: 4,
+        height: 2,
+        fps: 30,
+        cycle: None,
+    })
+    .unwrap();
+    enc.push_frame(&IndexedFrame {
+        width: 4,
+        height: 2,
+        bit_depth: 2,
+        row_bytes: 1,
+        data: &[0b00_01_10_11; 2],
+        palette: &pal,
+        alpha: &[255, 153, 51, 0],
+    })
+    .unwrap();
+    let bytes = enc.finish().unwrap();
+    let mut opts = gif::DecodeOptions::new();
+    opts.set_color_output(gif::ColorOutput::RGBA);
+    let mut d = opts.read_info(bytes.as_slice()).unwrap();
+    let f = d.read_next_frame().unwrap().unwrap();
+    assert_eq!(&f.buffer[0..4], &[200, 100, 50, 255]);
+    assert_eq!(&f.buffer[4..8], &[120, 60, 30, 255]);
+    assert_eq!(&f.buffer[8..12], &[40, 20, 10, 255]);
+    assert_eq!(f.buffer[15], 0, "only empty canvas is see-through");
+}
+
+#[test]
 fn wav_decodes_and_resamples_to_the_pinned_rate() {
     let n = 44_100;
     let s = sine(n, 1000.0, 44_100);

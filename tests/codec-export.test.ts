@@ -39,6 +39,7 @@ vi.mock('../src/platform/save-png', () => ({
 
 const { exportLoop } = await import('../src/platform/loop-export');
 const { getCodec } = await import('../src/platform/codec');
+const { onBlack } = await import('../src/platform/codec-wasm');
 
 /** A deterministic tone raster (diagonal ramp), fully covered. */
 function ramp(w: number, hh: number): CachedAsset {
@@ -187,6 +188,34 @@ describe('loop export through the codec (end to end)', () => {
     expect(new TextDecoder().decode(bytes)).toContain('NETSCAPE2.0');
     expect(gifFrames(bytes)).toBe(12);
   }, 60_000);
+
+  it('GIF: black behind like the MP4, unless see-through is asked for', async () => {
+    const clear = async (seeThrough?: boolean) => {
+      h.saved.length = 0;
+      const render = { ...spinScene(2), frames: 2 };
+      await exportLoop({ render, fps: 12, videos: [], audio: null, format: 'gif', seeThrough });
+      const { bytes } = h.saved[0];
+      // The first frame's Graphic Control block: its lowest flag says a colour is clear.
+      const at = bytes.findIndex((b, i) => b === 0x21 && bytes[i + 1] === 0xf9);
+      return (bytes[at + 3] & 1) === 1;
+    };
+    expect(await clear()).toBe(false);
+    expect(await clear(true)).toBe(true);
+  }, 60_000);
+
+  it('black behind keeps every shade as the MP4 has it', () => {
+    const f = onBlack({
+      width: 1,
+      height: 1,
+      bitDepth: 8,
+      rowBytes: 1,
+      data: new Uint8Array(1),
+      palette: Uint8Array.of(200, 100, 50, 200, 100, 50, 9, 9, 9, 7, 8, 9),
+      alpha: Uint8Array.of(255, 153, 0),
+    });
+    expect([...f.palette]).toEqual([200, 100, 50, 120, 60, 30, 0, 0, 0, 7, 8, 9]);
+    expect(f.alpha).toHaveLength(0);
+  });
 
   it('a long cycle-identical export renders one cycle and repeats it to T (D4)', async () => {
     h.saved.length = 0;

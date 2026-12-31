@@ -6,6 +6,21 @@ What changed in DithTill, release by release, written for the people who use it.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+GIFs glow now, and the desktop app takes your videos.
+
+### Added
+
+- When the canvas has no background colour, a GIF can be **Black behind**, the way you see it in the
+  app, or **See-through**. It starts on black.
+
+### Fixed
+
+- Adding a video works in the desktop app. It used to say it couldn't add that video, whatever the video.
+- GIFs keep the glow, the dim letters and the soft edges. They used to come out at full brightness or
+  not at all, so the GIF and the video of the same piece did not match.
+
 ## [0.2.0] - 2026-12-30
 
 Letters. Your pictures can be made of letters now, the menus moved over to give the canvas some room, and

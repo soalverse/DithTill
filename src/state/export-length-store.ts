@@ -25,6 +25,8 @@ export interface ExportLengthRequest {
   /** The tempo — "Fit to N bars" counts in it. */
   bpm: number;
   beatsPerBar: number;
+  /** The canvas has no background colour, so a GIF can be black or see-through behind. */
+  noBackground: boolean;
 }
 
 /** The panel's choice: how many frames from which song frame, in which container. */
@@ -32,6 +34,7 @@ export interface ExportLengthChoice {
   frames: number;
   start: number;
   format: LoopExportFormat;
+  seeThrough: boolean;
 }
 
 interface ExportLengthState {
@@ -69,8 +72,13 @@ export function pickExportLength(
 }
 
 /** The panel confirms with the length, the start frame and the container format. */
-export function confirmExportLength(frames: number, start: number, format: LoopExportFormat): void {
-  finish({ frames, start, format });
+export function confirmExportLength(
+  frames: number,
+  start: number,
+  format: LoopExportFormat,
+  seeThrough = false,
+): void {
+  finish({ frames, start, format, seeThrough });
 }
 
 /** The panel (or the caller's abort) cancels the pick. */

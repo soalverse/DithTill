@@ -21,7 +21,8 @@ import type { LoopExportFormat } from '../platform/loop-export';
 // overlay idiom). Format: MP4 or GIF — a GIF is at most GIF_MAX_SECONDS (longer is MP4 only, with sound). Length: the WHOLE VIDEO, or the MARKED PART when one is
 // marked on the ruler. For a GIF that would cut a moving layer's loop mid-way it says so and
 // offers "Fit to N bars": it marks the part (from the part's start, else the top) at the
-// shortest length that ends every loop on a whole pass, so the GIF repeats seamlessly. It
+// shortest length that ends every loop on a whole pass, so the GIF repeats seamlessly. With no
+// background colour set, a GIF is black behind (like the MP4) or see-through. It
 // shows the duration + frames + a rough render time, and arms Export two-press past 15
 // minutes (K3). All pure math lives in core/export-length; this is just the shell.
 // =============================================================================
@@ -42,6 +43,7 @@ export function ExportLengthPanel() {
   const part = useLoopStore((s) => s.part);
   const [mode, setMode] = useState<LengthMode>('video');
   const [format, setFormat] = useState<LoopExportFormat>('mp4');
+  const [seeThrough, setSeeThrough] = useState(false);
   const [armed, setArmed] = useState(false);
   const armTimer = useRef(0);
 
@@ -52,11 +54,12 @@ export function ExportLengthPanel() {
     setPrevReq(request);
     setMode(part ? 'part' : 'video');
     setFormat('mp4');
+    setSeeThrough(false);
     setArmed(false);
   }
 
   if (!request) return null;
-  const { fps, videoFrames, loops, bpm, beatsPerBar } = request;
+  const { fps, videoFrames, loops, bpm, beatsPerBar, noBackground } = request;
   const usePart = mode === 'part' && part != null;
   const start = usePart ? part.start : 0;
   const total = Math.max(1, usePart ? part.end - part.start : videoFrames);
@@ -64,6 +67,7 @@ export function ExportLengthPanel() {
   const gifTooLong = durSec > GIF_MAX_SECONDS;
   // Past the GIF cap the choice snaps back to MP4 (the GIF chip is disabled then).
   const effFormat: LoopExportFormat = gifTooLong ? 'mp4' : format;
+  const pickBehind = effFormat === 'gif' && noBackground;
   const needsConfirm = durSec > CONFIRM_OVER_SECONDS;
   // A GIF repeats forever: does every moving loop end on a whole pass?
   const seamless = loopsFit(total, loops);
@@ -96,7 +100,7 @@ export function ExportLengthPanel() {
       return;
     }
     window.clearTimeout(armTimer.current);
-    confirmExportLength(total, start, effFormat);
+    confirmExportLength(total, start, effFormat, pickBehind && seeThrough);
   };
 
   return (
@@ -145,9 +149,35 @@ export function ExportLengthPanel() {
               </button>
             ))}
         </div>
+        {pickBehind && (
+          <div className="crt-exlen-opts" role="radiogroup" aria-label="Behind the picture">
+            {[false, true].map((clear) => (
+              <button
+                type="button"
+                key={String(clear)}
+                role="radio"
+                aria-checked={seeThrough === clear}
+                className={`crt-exlen-opt${seeThrough === clear ? ' is-on' : ''}`}
+                title={
+                  clear
+                    ? 'Nothing behind the picture, for putting it on something else'
+                    : 'Black behind the picture, as you see it here'
+                }
+                onClick={() => setSeeThrough(clear)}
+              >
+                {clear ? 'See-through' : 'Black behind'}
+              </button>
+            ))}
+          </div>
+        )}
         <span className="crt-exlen-info">
           {`${formatClock(durSec)} · ${total} frames · ${estText(total)}`}
         </span>
+        {pickBehind && seeThrough && (
+          <span className="crt-exlen-note">
+            Best on dark pages: on a light one, glow and faint dots turn into dark specks
+          </span>
+        )}
         {gifTooLong && (
           <span className="crt-exlen-note">
             GIF is for up to {GIF_MAX_SECONDS} s — MP4 for longer (mark a part for a GIF)

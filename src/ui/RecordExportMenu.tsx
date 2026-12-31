@@ -131,6 +131,7 @@ export function RecordExportMenu() {
             loops: [...loops],
             bpm: loopMeta.bpm ?? BPM_DEFAULT,
             beatsPerBar: loopMeta.beatsPerBar ?? BEATS_PER_BAR,
+            noBackground: scene.background === null,
           },
           signal,
         );
@@ -232,6 +233,7 @@ export function RecordExportMenu() {
               // F5: the on-glass panel chose the container; the save dialog now shows
               // ONLY this format's filter (a beyond-loop length forced MP4 already).
               format: chosen.format,
+              seeThrough: chosen.seeThrough,
               startFrame: chosen.start, // the marked part's start, else 0
               fileName: exportBaseName(), // named after the project
             },

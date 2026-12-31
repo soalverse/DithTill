@@ -2,8 +2,8 @@
 //!
 //! Frames arrive INDEXED, exactly as the scene renderer produces them (a packed index
 //! buffer + its palette + per-entry alpha) — the same pixels the PNG export writes. MP4
-//! composites alpha over black (the CRT screen the canvas is shown on); GIF keeps a
-//! transparent index for alpha < 128.
+//! composites alpha over black (the CRT screen the canvas is shown on); GIF does the same
+//! to anything part see-through (its pixels are on or off) and keeps only alpha 0 clear.
 //!
 //! Long exports of a cycle-identical scene render ONE loop cycle: with
 //! `cycle` set, the encoder closes the cycle as its own GOP run, re-encodes the first
@@ -75,6 +75,11 @@ impl IndexedFrame<'_> {
             None => [0, 0, 0, 0],
         }
     }
+}
+
+/// A channel at this alpha over the black screen: how faint ink is shown and exported.
+fn over_black(c: u8, a: u8) -> i32 {
+    (c as i32 * a as i32 + 127) / 255
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,7 +347,7 @@ fn yuv_lut(f: &IndexedFrame) -> Vec<(u8, i32, i32)> {
     (0..n)
         .map(|i| {
             let [r, g, b, a] = f.entry(i);
-            let over = |c: u8| (c as i32 * a as i32 + 127) / 255;
+            let over = |c: u8| over_black(c, a);
             let (r, g, b) = (over(r), over(g), over(b));
             let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
             let u = -38 * r - 74 * g + 112 * b;
@@ -415,19 +420,20 @@ impl GifEnc {
             return Err(Error::msg("frame smaller than the export size"));
         }
         // Each frame carries its own (≤256-entry) palette: the scene's union palette
-        // changes with the palettes in view. Alpha < 128 → one shared transparent index.
+        // changes with the palettes in view. Alpha 0 → one shared transparent index; faint ink
+        // (a glow, a dim letter, a dot's soft edge) keeps its shade, as the MP4 has it.
         let n = 1usize << f.bit_depth;
         let mut palette = Vec::with_capacity(n * 3);
         let mut transparent: Option<u8> = None;
         let mut remap = vec![0u8; n];
         for (i, slot) in remap.iter_mut().enumerate() {
             let [r, g, b, a] = f.entry(i);
-            if a < 128 {
+            if a == 0 {
                 *slot = *transparent.get_or_insert(i as u8);
                 palette.extend_from_slice(&[0, 0, 0]);
             } else {
                 *slot = i as u8;
-                palette.extend_from_slice(&[r, g, b]);
+                palette.extend([r, g, b].map(|c| over_black(c, a) as u8));
             }
         }
         let (w, h) = (self.w as usize, self.h as usize);

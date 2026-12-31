@@ -35,6 +35,14 @@ export function codecFrame(r: SceneRaster): CodecFrame {
   };
 }
 
+/** The frame on the black screen the app shows it on, nothing see-through: the MP4's rule. */
+export function onBlack(f: CodecFrame): CodecFrame {
+  const palette = f.palette.map((c, i) =>
+    Math.round((c * (f.alpha[Math.floor(i / 3)] ?? 255)) / 255),
+  );
+  return { ...f, palette, alpha: new Uint8Array(0) };
+}
+
 export type CodecContainer = 'mp4' | 'gif';
 
 export interface CodecEncodeOptions {
