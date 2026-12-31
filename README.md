@@ -1,14 +1,17 @@
 # DithTill
 
 <p align="center">
-  <img src="examples/halftone-showcase/animations/lighthouse-sweep.gif" width="360" alt="A lighthouse sweeping its beam over the sea, in halftone dots">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="examples/halftone-showcase/animations/soalverse-ascii-on-black.gif">
+    <img src="examples/halftone-showcase/animations/soalverse-ascii.gif" width="640" alt="Clouds of letters pour together into the word Soalverse, then rain away">
+  </picture>
 </p>
 
 <p align="center">
   <a href="https://dithtill.soalverse.com"><b>Use it online</b></a> &nbsp;·&nbsp; <a href="https://github.com/soalverse/DithTill/releases"><b>Download the app</b></a>
 </p>
 
-DithTill is one canvas where photos, videos, drawings, dot-matrix text, 14 music visualizers and a song all stack up as layers, and every layer gets its own look, square dither bits in patterns from Bayer to blue noise to Floyd-Steinberg, or halftone dots on an angled screen, with inks that overprint like real screen printing.
+DithTill is one canvas where photos, videos, drawings, dot-matrix text, 14 music visualizers and a song all stack up as layers, and every layer gets its own look, square **dither** bits in patterns from Bayer to blue noise to Floyd-Steinberg, **halftone** dots on an angled screen, or **ASCII** letters that glow, twinkle and rain, with inks that overprint like real screen printing.
 
 You can cut the background out of a photo on your own machine, mirror and kaleidoscope and smear anything, make any slider move on the beat or with the bass, and press Rec to draw live while the song plays, and the recording stays its own layer, so you can move it, loop it, merge it, or make it un-draw itself backwards. When you are done, it exports a PNG, a vector SVG, an MP4 with sound or a GIF, and it all runs offline, nothing gets uploaded.
 
@@ -16,15 +19,28 @@ It is good for musicians who need a video for the song, zine makers and poster p
 
 DithTill is open source under Apache-2.0, so take it apart, change it, and go build!
 
-<p align="center">
-  <img src="examples/halftone-showcase/renders/the-wave.png" width="300" alt="A wave, in halftone dots">
-  <img src="examples/halftone-showcase/renders/moon-over-hills.png" width="225" alt="A moon over hills, in halftone dots">
-  <img src="examples/halftone-showcase/renders/signal-hill.png" width="169" alt="A dark tower against a glow, in halftone dots">
-  <br>
-  <img src="examples/halftone-showcase/renders/dune-drift.png" width="300" alt="Dunes, in halftone dots">
-  <img src="examples/halftone-showcase/renders/orbiter.png" width="225" alt="A ringed planet and its moon, in halftone dots">
-  <img src="examples/halftone-showcase/renders/lighthouse-sweep.png" width="169" alt="A lighthouse, in halftone dots">
-</p>
+<table align="center">
+  <tr>
+    <th>Dither</th>
+    <th>Halftone</th>
+    <th>ASCII</th>
+  </tr>
+  <tr>
+    <td><img src="examples/halftone-showcase/animations/moon-dither.gif" width="270" alt="A cratered moon turning, in dither bits"></td>
+    <td><img src="examples/halftone-showcase/animations/lighthouse-sweep.gif" width="270" alt="A lighthouse sweeping its beam over the sea, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/animations/face-ascii.gif" width="270" alt="A sleeping golden face raining code, in letters"></td>
+  </tr>
+  <tr>
+    <td><img src="examples/halftone-showcase/renders/the-wave-dither.png" width="270" alt="A wave, in violet dither bits"></td>
+    <td><img src="examples/halftone-showcase/renders/the-wave.png" width="270" alt="The same wave, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/renders/the-wave-ascii.png" width="270" alt="The same wave, in letters"></td>
+  </tr>
+  <tr>
+    <td><img src="examples/halftone-showcase/renders/dune-drift-dither.png" width="270" alt="Dunes, in sepia dither bits"></td>
+    <td><img src="examples/halftone-showcase/renders/dune-drift.png" width="270" alt="Dunes, in halftone dots"></td>
+    <td><img src="examples/halftone-showcase/renders/sunset-ascii.png" width="270" alt="A sunset between two mountains, in coloured letters"></td>
+  </tr>
+</table>
 
 <p align="center"><i>Every picture here was made with DithTill.</i></p>
 

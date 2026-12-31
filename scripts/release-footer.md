@@ -1,10 +1,10 @@
 ## Made with DithTill
 
-![A lighthouse sweeping its beam over the sea, in halftone dots](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/animations/lighthouse-sweep.gif)
+![Clouds of letters pour together into the word Soalverse, then rain away](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/animations/soalverse-ascii-on-black.gif)
 
-![A wave, in halftone dots](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/renders/the-wave.png)
-![A moon over hills, in halftone dots](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/renders/moon-over-hills.png)
-![A ringed planet and its moon, in halftone dots](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/renders/orbiter.png)
+| Dither                                                                                                                                                       | Halftone                                                                                                                                                                                | ASCII                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![A cratered moon turning, in dither bits](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/animations/moon-dither.gif) | ![A lighthouse sweeping its beam over the sea, in halftone dots](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/animations/lighthouse-sweep.gif) | ![A sleeping golden face raining code, in letters](https://raw.githubusercontent.com/soalverse/DithTill/{tag}/examples/halftone-showcase/animations/face-ascii.gif) |
 
 ## Installing it
 
